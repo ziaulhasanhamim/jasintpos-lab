@@ -10,6 +10,8 @@ using JASIntStoreManagement.Persistence.Entities;
 using JASIntStoreManagement.Security;
 using JASIntStoreManagement.Services;
 
+QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
+
 var builder = WebApplication.CreateBuilder(args);
 
 var appSettingsProvider = new AppSettingsConfigurationProvider();
@@ -99,7 +101,12 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddPosIdentityValidation();
 builder.Services.AddScoped<UserAdministration>();
 builder.Services.AddSingleton<PasswordChangeTracker>();
-builder.Services.AddSignalR();
+builder.Services.AddSignalR(options =>
+{
+    options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+    options.ClientTimeoutInterval = TimeSpan.FromSeconds(60);
+    options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+});
 builder.Services.AddSingleton<IPosRealtimeNotifier, PosRealtimeNotifier>();
 builder.Services.AddInventoryUi();
 builder.Services.AddHostedService<ImportWorker>();

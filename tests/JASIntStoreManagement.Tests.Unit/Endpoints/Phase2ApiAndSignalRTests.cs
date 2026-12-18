@@ -51,6 +51,9 @@ public class Phase2ApiAndSignalRTests
         await endpoints.Contains("/api/auth/working-date").Should().BeTrue();
         await endpoints.Contains("/api/sales/bill/{id:int}/receipt-text").Should().BeTrue();
         await endpoints.Contains("/api/sales/bill/{id:int}/invoice-html").Should().BeTrue();
+        await endpoints.Contains("/api/sales/bill/{id:int}/pdf").Should().BeTrue();
+        await endpoints.Contains("/api/inventory/items/labels/pdf").Should().BeTrue();
+        await endpoints.Contains("/api/inventory/items/labels/generate-missing").Should().BeTrue();
         await endpoints.Contains("/api/inventory/transfers").Should().BeTrue();
         await endpoints.Contains("/api/inventory/stock-takes").Should().BeTrue();
         await endpoints.Contains("/api/inventory/locations").Should().BeTrue();
@@ -73,6 +76,13 @@ public class Phase2ApiAndSignalRTests
         await endpoints.Contains("/api/reports/analytics/suppliers").Should().BeTrue();
         await endpoints.Contains("/api/reports/analytics/velocity").Should().BeTrue();
         await endpoints.Contains("/api/reports/analytics/timeline").Should().BeTrue();
+        await endpoints.Contains("/api/reports/analytics/customers").Should().BeTrue();
+        await endpoints.Contains("/api/reports/analytics/margin-matrix").Should().BeTrue();
+        await endpoints.Contains("/api/reports/sales-timing").Should().BeTrue();
+        await endpoints.Contains("/api/reports/outstanding-accounts").Should().BeTrue();
+        await endpoints.Contains("/api/reports/statements/stock").Should().BeTrue();
+        await endpoints.Contains("/api/admin/date-corrections").Should().BeTrue();
+        await endpoints.Contains("/api/admin/records/{kind}/{id:int}").Should().BeTrue();
         await endpoints.Contains("/api/servicing").Should().BeTrue();
         await endpoints.Contains("/api/servicing/technicians").Should().BeTrue();
         await endpoints.Contains("/api/servicing/entries").Should().BeTrue();
@@ -141,6 +151,40 @@ public class Phase2ApiAndSignalRTests
         await a4.Contains("860px").Should().BeTrue();
         await thermal.Contains("80mm").Should().BeTrue();
         await thermal.Contains("No cash refunds").Should().BeTrue();
+    }
+
+    [Test]
+    public async Task InvoicePdfGenerator_ProducesValidA4ThermalAndBarcodeLabelPdfs()
+    {
+        var bill = new JASIntStoreManagement.Client.DTOs.SaleBill(
+            42,
+            "INV-2026-0042",
+            DateTimeOffset.UtcNow,
+            "Walk-in VIP",
+            "Main Branch",
+            "Cashier1",
+            [new JASIntStoreManagement.Client.DTOs.BillLine("USB-C Cable", "DEMO-1", "piece", 2m, 300m, 600m) { Warranty = "1 Year" }],
+            600m,
+            50m,
+            550m,
+            550m,
+            600m,
+            "Test note");
+        var settings = new JASIntStoreManagement.Client.DTOs.AppCustomizationSettings
+        {
+            StoreName = "JAS International",
+            CurrencyCode = "BDT",
+            InvoiceFooter = "No cash refunds",
+            ShowPaymentBreakdownOnBill = true
+        };
+
+        var a4Pdf = InvoicePdfGenerator.GenerateSalePdf(bill, settings, null, thermal: false);
+        var thermalPdf = InvoicePdfGenerator.GenerateSalePdf(bill, settings, null, thermal: true);
+        var labelsPdf = InvoicePdfGenerator.GenerateBarcodeLabelsPdf([new JASIntStoreManagement.Client.DTOs.BarcodeLabel(1, "USB-C Cable", "DEMO-1")], 2, "40x25");
+
+        await (a4Pdf.Length > 2000 && a4Pdf[0] == (byte)'%' && a4Pdf[1] == (byte)'P' && a4Pdf[2] == (byte)'D' && a4Pdf[3] == (byte)'F').Should().BeTrue();
+        await (thermalPdf.Length > 2000 && thermalPdf[0] == (byte)'%' && thermalPdf[1] == (byte)'P' && thermalPdf[2] == (byte)'D' && thermalPdf[3] == (byte)'F').Should().BeTrue();
+        await (labelsPdf.Length > 1500 && labelsPdf[0] == (byte)'%' && labelsPdf[1] == (byte)'P' && labelsPdf[2] == (byte)'D' && labelsPdf[3] == (byte)'F').Should().BeTrue();
     }
 
     private sealed class RecordingClientProxy(List<(string Method, object?[] Args)> sent) : IClientProxy

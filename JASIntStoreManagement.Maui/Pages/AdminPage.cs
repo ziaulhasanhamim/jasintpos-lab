@@ -47,10 +47,27 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
         var (deliveryOn, setDeliveryOn) = UseState(true);
         var (showPayBreakdown, setShowPayBreakdown) = UseState(true);
 
-        // User form
+        // User form + Edit user modal
         var (newUsername, setNewUsername) = UseState("");
         var (newUserPass, setNewUserPass) = UseState("");
         var (newUserRole, setNewUserRole) = UseState("SalesAssociate");
+        var (adminLocations, setAdminLocations) = UseState<IReadOnlyList<Lookup>>([]);
+        var (editingUser, setEditingUser) = UseState<UserListItem?>(null);
+        var (editUserRole, setEditUserRole) = UseState("SalesAssociate");
+        var (editUserPass, setEditUserPass) = UseState("");
+        var (editUserLocId, setEditUserLocId) = UseState<int?>(null);
+        var (editUserMustChange, setEditUserMustChange) = UseState(false);
+
+        // Date Corrections
+        var (dcType, setDcType) = UseState("sale");
+        var (dcSearch, setDcSearch) = UseState("");
+        var (dcFrom, setDcFrom) = UseState<DateOnly?>(null);
+        var (dcTo, setDcTo) = UseState<DateOnly?>(null);
+        var (dcItems, setDcItems) = UseState<IReadOnlyList<DateCorrectionCandidate>>([]);
+        var (dcSelectedIds, setDcSelectedIds) = UseState<HashSet<int>>([]);
+        var (dcNewDate, setDcNewDate) = UseState(DateOnly.FromDateTime(DateTime.Today));
+        var (dcNewTime, setDcNewTime) = UseState("12:00");
+        var (dcReason, setDcReason) = UseState("");
 
         // Calendar form
         var (calYear, setCalYear) = UseState(DateTime.Today.Year);
@@ -72,13 +89,13 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
         {
             var cts = new CancellationTokenSource();
             _ = LoadAdminTabAsync(
-                api, tab, isAdmin, srvDate, calYear, auditType, auditSearch, auditPageNum,
-                setServicing, setSettings, setUsersPage, setRoleMatrix, setCalendar, setAuditPage,
+                api, tab, isAdmin, srvDate, calYear, auditType, auditSearch, auditPageNum, dcType, dcSearch, dcFrom, dcTo,
+                setServicing, setSettings, setUsersPage, setRoleMatrix, setAdminLocations, setCalendar, setAuditPage, setDcItems,
                 setTechId, setSrvLocId, setStoreName, setStoreSubtitle, setStoreAddr, setStoreCity,
                 setStorePhone, setStoreEmail, setStoreWebsite, setFooterText, setCurrencyCode, setDelivCharge,
                 setDeliveryOn, setShowPayBreakdown, setLoading, setError, cts.Token);
             return () => cts.Cancel();
-        }, tab, srvDate, calYear, auditType, auditSearch, auditPageNum, tick);
+        }, tab, srvDate, calYear, auditType, auditSearch, auditPageNum, dcType, dcSearch, dcFrom, dcTo, tick);
 
         var padH = isCompact ? 14 : 20;
 
@@ -97,6 +114,7 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
                         user.HasPolicy(PosPolicies.ManageServicing) ? PosUi.ChipButton("Servicing", tab == "servicing", () => setTab("servicing")) : BoxView().WidthRequest(0),
                         isAdmin ? PosUi.ChipButton("Store Settings", tab == "settings", () => setTab("settings")) : BoxView().WidthRequest(0),
                         isAdmin ? PosUi.ChipButton("Users & Roles", tab == "users", () => setTab("users")) : BoxView().WidthRequest(0),
+                        isAdmin ? PosUi.ChipButton("Date Corrections", tab == "dates", () => setTab("dates")) : BoxView().WidthRequest(0),
                         isAdmin ? PosUi.ChipButton("Trading Calendar", tab == "calendar", () => setTab("calendar")) : BoxView().WidthRequest(0),
                         isAdmin ? PosUi.ChipButton("Audit Trail", tab == "audit", () => setTab("audit")) : BoxView().WidthRequest(0)
                     ).Spacing(6)
@@ -123,10 +141,35 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
                             () => _ = SaveSettingsAsync(api, settings, storeName, storeSubtitle, storeAddr, storeCity, storePhone, storeEmail, storeWebsite, footerText, currencyCode, delivCharge, deliveryOn, showPayBreakdown, setBusy, setError, setNotice, setTick, tick),
                             () => _ = ResetSettingsAsync(api, setBusy, setError, setNotice, setTick, tick)),
                         "users" => RenderUsers(
-                            usersPage, roleMatrix, newUsername, newUserPass, newUserRole, busy,
+                            usersPage, roleMatrix, adminLocations, newUsername, newUserPass, newUserRole,
+                            editingUser, editUserRole, editUserPass, editUserLocId, editUserMustChange, busy,
                             setNewUsername, setNewUserPass, setNewUserRole,
+                            u =>
+                            {
+                                setEditingUser(u);
+                                setEditUserRole(u.Roles.FirstOrDefault() ?? "SalesAssociate");
+                                setEditUserPass("");
+                                setEditUserLocId(u.CashLocationId);
+                                setEditUserMustChange(u.MustChangePassword);
+                            },
+                            () => setEditingUser(null),
+                            setEditUserRole, setEditUserPass, setEditUserLocId, setEditUserMustChange,
                             () => _ = CreateUserAsync(api, newUsername, newUserPass, newUserRole, setBusy, setError, setNotice, setNewUsername, setNewUserPass, setTick, tick),
+                            () => _ = UpdateUserAsync(api, editingUser, editUserRole, editUserPass, editUserLocId, editUserMustChange, setBusy, setError, setNotice, setEditingUser, setEditUserPass, setTick, tick),
                             (policy, role) => _ = ToggleRolePermissionAsync(api, roleMatrix, policy, role, setRoleMatrix, setError, setNotice)),
+                        "dates" => RenderDateCorrections(
+                            dcItems, dcType, dcSearch, dcFrom, dcTo, dcSelectedIds, dcNewDate, dcNewTime, dcReason, busy, currency,
+                            t => { setDcType(t); setDcSelectedIds([]); }, setDcSearch, setDcFrom, setDcTo,
+                            id =>
+                            {
+                                var next = new HashSet<int>(dcSelectedIds);
+                                if (!next.Add(id)) next.Remove(id);
+                                setDcSelectedIds(next);
+                            },
+                            () => setDcSelectedIds(dcItems.Select(x => x.Id).ToHashSet()),
+                            () => setDcSelectedIds([]),
+                            setDcNewDate, setDcNewTime, setDcReason,
+                            () => _ = ApplyDateCorrectionAsync(api, dcType, dcSelectedIds, dcNewDate, dcNewTime, dcReason, setBusy, setError, setNotice, setDcReason, setDcSelectedIds, setTick, tick)),
                         "calendar" => RenderCalendar(
                             calendar, calYear, closedDate, closedReason, busy,
                             setCalYear, setClosedDate, setClosedReason,
@@ -268,9 +311,29 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
         }.Spacing(10)).AnimateEnter(6, 150);
 
     private static VisualNode RenderUsers(
-        PagedResult<UserListItem>? u, IReadOnlyList<RolePermissionMatrixRow> matrix,
-        string username, string pass, string role, bool busy,
-        Action<string> setUser, Action<string> setPass, Action<string> setRole, Action onCreate,
+        PagedResult<UserListItem>? u,
+        IReadOnlyList<RolePermissionMatrixRow> matrix,
+        IReadOnlyList<Lookup> locations,
+        string username,
+        string pass,
+        string role,
+        UserListItem? editingUser,
+        string editRole,
+        string editPass,
+        int? editLocId,
+        bool editMustChange,
+        bool busy,
+        Action<string> setUser,
+        Action<string> setPass,
+        Action<string> setRole,
+        Action<UserListItem> onBeginEdit,
+        Action onCancelEdit,
+        Action<string> setEditRole,
+        Action<string> setEditPass,
+        Action<int?> setEditLocId,
+        Action<bool> setEditMustChange,
+        Action onCreate,
+        Action onSaveEdit,
         Action<string, string> onToggleGrant)
     {
         var stack = new MauiReactor.VStack
@@ -294,19 +357,53 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
             }.Spacing(8))
         }.Spacing(10).AnimateEnter(6, 150);
 
+        if (editingUser is not null)
+        {
+            var locChips = new MauiReactor.HStack { PosUi.ChipButton("Any Branch", editLocId is null, () => setEditLocId(null)) }.Spacing(6);
+            foreach (var loc in locations)
+            {
+                var capLoc = loc;
+                locChips.Add(PosUi.ChipButton(capLoc.Name, editLocId == capLoc.Id, () => setEditLocId(capLoc.Id)));
+            }
+
+            stack.Add(PosUi.Card(new MauiReactor.VStack
+            {
+                new MauiReactor.Grid
+                {
+                    new MauiReactor.Label($"Edit User: {editingUser.Username}").FontSize(15).FontAttributes(FontAttributes.Bold).TextColor(PosColors.Primary).GridColumn(0),
+                    PosUi.SecondaryButton("Cancel", onCancelEdit).GridColumn(1)
+                }.Rows("Auto").Columns("*,Auto"),
+                new MauiReactor.Label("Role:").FontSize(11).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextSecondary),
+                new MauiReactor.ScrollView(new MauiReactor.HStack
+                {
+                    PosUi.ChipButton("Admin", editRole == "Admin", () => setEditRole("Admin")),
+                    PosUi.ChipButton("InventoryManager", editRole == "InventoryManager", () => setEditRole("InventoryManager")),
+                    PosUi.ChipButton("SalesAssociate", editRole == "SalesAssociate", () => setEditRole("SalesAssociate")),
+                    PosUi.ChipButton("Cashier", editRole == "Cashier", () => setEditRole("Cashier")),
+                    PosUi.ChipButton("InventoryViewer", editRole == "InventoryViewer", () => setEditRole("InventoryViewer"))
+                }.Spacing(6)).Orientation(ScrollOrientation.Horizontal),
+                new MauiReactor.Label("Default Cash Drawer / Branch:").FontSize(11).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextSecondary),
+                new MauiReactor.ScrollView(locChips).Orientation(ScrollOrientation.Horizontal),
+                PosUi.InputField("New Password (optional reset)", editPass, setEditPass, "Leave blank to keep unchanged", isPassword: true),
+                PosUi.ChipButton(editMustChange ? "✓ Force password change on next login" : "Allow existing password", editMustChange, () => setEditMustChange(!editMustChange)),
+                PosUi.PrimaryButton(busy ? "Updating…" : "Save User Changes", onSaveEdit, !busy)
+            }.Spacing(8), background: PosColors.PrimarySoft, stroke: PosColors.PrimaryBorder));
+        }
+
         if (u is not null)
         {
             foreach (var row in u.Items)
             {
-                stack.Add(PosUi.Card(new MauiReactor.Grid
+                var capRow = row;
+                stack.Add(PosUi.ClickableCard(new MauiReactor.Grid
                 {
                     new MauiReactor.VStack
                     {
-                        new MauiReactor.Label(row.Username).FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
-                        new MauiReactor.Label($"Roles: {string.Join(", ", row.Roles)} · Branch: {row.CashLocationName ?? "Any"}").FontSize(11).TextColor(PosColors.TextSecondary)
+                        new MauiReactor.Label(capRow.Username).FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                        new MauiReactor.Label($"Roles: {string.Join(", ", capRow.Roles)} · Branch: {capRow.CashLocationName ?? "Any"} · Tap to edit").FontSize(11).TextColor(PosColors.TextSecondary)
                     }.GridColumn(0),
-                    PosUi.Pill($"#{row.Id}", PosColors.SurfaceMuted, PosColors.TextSecondary).GridColumn(1)
-                }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(10)));
+                    PosUi.Pill($"Edit #{capRow.Id}", PosColors.SurfaceMuted, PosColors.Primary).GridColumn(1)
+                }.Rows("Auto").Columns("*,Auto"), () => onBeginEdit(capRow), padding: new Thickness(10)));
             }
         }
 
@@ -328,6 +425,79 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
                     }.Spacing(6)
                 }.Spacing(6), padding: new Thickness(10)));
             }
+        }
+        return stack;
+    }
+
+    private static VisualNode RenderDateCorrections(
+        IReadOnlyList<DateCorrectionCandidate> items,
+        string type,
+        string query,
+        DateOnly? from,
+        DateOnly? to,
+        HashSet<int> selectedIds,
+        DateOnly newDate,
+        string newTime,
+        string reason,
+        bool busy,
+        string currency,
+        Action<string> setType,
+        Action<string> setQuery,
+        Action<DateOnly?> setFrom,
+        Action<DateOnly?> setTo,
+        Action<int> onToggle,
+        Action onSelectAll,
+        Action onClearAll,
+        Action<DateOnly> setNewDate,
+        Action<string> setNewTime,
+        Action<string> setReason,
+        Action onApply)
+    {
+        (string Key, string Label)[] types =
+        [
+            ("sale", "Sales"), ("expense", "Expenses"), ("payment", "Customer Pay"),
+            ("supplier-payment", "Supplier Pay"), ("purchase", "Receiving"), ("debt", "Debts"),
+            ("payroll", "Payroll"), ("stock-transfer", "Stock Xfer"), ("cash-transfer", "Cash Xfer"), ("servicing", "Servicing")
+        ];
+        var typeRow = new MauiReactor.HStack().Spacing(6);
+        foreach (var (tKey, tLabel) in types)
+        {
+            var cap = tKey;
+            typeRow.Add(PosUi.ChipButton(tLabel, type == cap, () => setType(cap)));
+        }
+
+        var stack = new MauiReactor.VStack
+        {
+            new MauiReactor.ScrollView(typeRow).Orientation(ScrollOrientation.Horizontal),
+            PosUi.SearchInput(query, setQuery, "Search receipt #, ID, party, note…"),
+            PosUi.Card(new MauiReactor.VStack
+            {
+                new MauiReactor.Label($"Apply New Timestamp ({selectedIds.Count} selected)").FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                new MauiReactor.HStack
+                {
+                    PosUi.SecondaryButton("Select All Shown", onSelectAll, items.Count > 0),
+                    PosUi.SecondaryButton("Clear Selection", onClearAll, selectedIds.Count > 0)
+                }.Spacing(8),
+                PosUi.DatePickerField("New Transaction Date", newDate, setNewDate),
+                PosUi.InputField("New Time (HH:mm)", newTime, setNewTime, "14:30"),
+                PosUi.InputField("Audit Reason", reason, setReason, "e.g. Backdated outage recovery"),
+                PosUi.PrimaryButton(busy ? "Updating…" : $"Update {selectedIds.Count} Record(s)", onApply, selectedIds.Count > 0 && !busy && !string.IsNullOrWhiteSpace(reason))
+            }.Spacing(8))
+        }.Spacing(8).AnimateEnter(6, 150);
+
+        foreach (var c in items)
+        {
+            var cap = c;
+            var sel = selectedIds.Contains(cap.Id);
+            stack.Add(PosUi.ClickableCard(new MauiReactor.Grid
+            {
+                new MauiReactor.VStack
+                {
+                    new MauiReactor.Label(cap.DisplayTitle).FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                    new MauiReactor.Label($"Current: {cap.CurrentTimestamp.ToLocalTime():yyyy-MM-dd HH:mm} · {PosFormat.Money(cap.Amount, currency)} · {cap.Details ?? ""}").FontSize(11).TextColor(PosColors.TextSecondary)
+                }.GridColumn(0),
+                PosUi.Pill(sel ? "Selected" : $"#{cap.Id}", sel ? PosColors.Primary : PosColors.SurfaceMuted, sel ? Colors.White : PosColors.TextSecondary).GridColumn(1)
+            }.Rows("Auto").Columns("*,Auto"), () => onToggle(cap.Id), padding: new Thickness(10), background: sel ? PosColors.PrimarySoft : PosColors.Surface));
         }
         return stack;
     }
@@ -414,9 +584,10 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
 
     private static async Task LoadAdminTabAsync(
         PosApiClient api, string tab, bool isAdmin, DateOnly srvDate, int calYear, string? auditType, string auditSearch, int auditPageNum,
+        string dcType, string dcSearch, DateOnly? dcFrom, DateOnly? dcTo,
         Action<MobileServicingPageData?> setServicing, Action<AppCustomizationSettings?> setSettings,
-        Action<PagedResult<UserListItem>?> setUsers, Action<IReadOnlyList<RolePermissionMatrixRow>> setMatrix,
-        Action<TradingCalendarPageData?> setCal, Action<PagedResult<AuditLogRow>?> setAudit,
+        Action<PagedResult<UserListItem>?> setUsers, Action<IReadOnlyList<RolePermissionMatrixRow>> setMatrix, Action<IReadOnlyList<Lookup>> setAdminLocs,
+        Action<TradingCalendarPageData?> setCal, Action<PagedResult<AuditLogRow>?> setAudit, Action<IReadOnlyList<DateCorrectionCandidate>> setDcItems,
         Action<int> setTechId, Action<int> setSrvLocId,
         Action<string> setName, Action<string> setSub, Action<string> setAddr, Action<string> setCity,
         Action<string> setPhone, Action<string> setEmail, Action<string> setWebsite, Action<string> setFooter,
@@ -439,9 +610,16 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
             {
                 var uTask = api.GetAdminUsersAsync(1, 50, ct);
                 var mTask = api.GetRolePermissionsAsync(ct);
-                await Task.WhenAll(uTask, mTask).ConfigureAwait(false);
+                var lTask = api.GetLocationsAsync(ct);
+                await Task.WhenAll(uTask, mTask, lTask).ConfigureAwait(false);
                 setUsers(uTask.Result);
                 setMatrix(mTask.Result);
+                setAdminLocs(lTask.Result.Locations);
+            }
+            else if (tab == "dates" && isAdmin)
+            {
+                if (!string.IsNullOrWhiteSpace(dcSearch)) await Task.Delay(180, ct).ConfigureAwait(false);
+                setDcItems(await api.SearchDateCorrectionsAsync(dcType, dcSearch, dcFrom, dcTo, ct).ConfigureAwait(false));
             }
             else if (tab == "calendar" && isAdmin)
             {
@@ -560,6 +738,58 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
         {
             await api.CreateAdminUserAsync(new UserEditorInput { Username = username.Trim(), Password = pass, Role = role });
             setU(""); setP(""); setTick(tick + 1); setNotice($"User '{username.Trim()}' created.");
+        }
+        catch (Exception ex) { setError(ex.Message); }
+        finally { setBusy(false); }
+    }
+
+    private static async Task UpdateUserAsync(
+        PosApiClient api, UserListItem? target, string role, string pass, int? cashLocationId, bool mustChange,
+        Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice,
+        Action<UserListItem?> setEditing, Action<string> setPass, Action<int> setTick, int tick)
+    {
+        if (target is null) return;
+        setBusy(true);
+        try
+        {
+            await api.UpdateAdminUserAsync(target.Id, new UserEditorInput
+            {
+                Username = target.Username,
+                Role = role,
+                Password = string.IsNullOrWhiteSpace(pass) ? null : pass,
+                CashLocationId = cashLocationId,
+                MustChangePassword = mustChange
+            });
+            setEditing(null);
+            setPass("");
+            setTick(tick + 1);
+            setNotice($"Updated user '{target.Username}'.");
+        }
+        catch (Exception ex) { setError(ex.Message); }
+        finally { setBusy(false); }
+    }
+
+    private static async Task ApplyDateCorrectionAsync(
+        PosApiClient api, string type, HashSet<int> selectedIds, DateOnly date, string timeText, string reason,
+        Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice,
+        Action<string> setReason, Action<HashSet<int>> setSelected, Action<int> setTick, int tick)
+    {
+        if (selectedIds.Count == 0) { setError("Select at least one record."); return; }
+        if (!TimeOnly.TryParseExact(timeText.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+        {
+            setError("Enter time as HH:mm (24h, e.g. 14:30).");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(reason)) { setError("Enter an audit reason."); return; }
+        setBusy(true);
+        try
+        {
+            var dt = new DateTimeOffset(date.ToDateTime(time), DateTimeOffset.Now.Offset);
+            var res = await api.ApplyDateCorrectionAsync(new DateCorrectionApplyRequest(type, null, [.. selectedIds], dt, reason.Trim()));
+            setReason("");
+            setSelected([]);
+            setTick(tick + 1);
+            setNotice($"Updated timestamp on {res.Updated} record(s).");
         }
         catch (Exception ex) { setError(ex.Message); }
         finally { setBusy(false); }

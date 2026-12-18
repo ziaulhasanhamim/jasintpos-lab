@@ -130,6 +130,22 @@ namespace JASIntStoreManagement.Maui.Models;
 [JsonSerializable(typeof(SalesTimelineReportData))]
 [JsonSerializable(typeof(IReadOnlyList<RolePermissionMatrixRow>))]
 [JsonSerializable(typeof(RolePermissionsUpdateRequest))]
+[JsonSerializable(typeof(CustomerAnalyticsReport))]
+[JsonSerializable(typeof(MarginMatrixReportData))]
+[JsonSerializable(typeof(SalesTimingReport))]
+[JsonSerializable(typeof(OutstandingAccountsReport))]
+[JsonSerializable(typeof(StockStatement))]
+[JsonSerializable(typeof(ServicingReportData))]
+[JsonSerializable(typeof(DeliveryMarginReportDto))]
+[JsonSerializable(typeof(FinancialMonthRange))]
+[JsonSerializable(typeof(IReadOnlyList<DateCorrectionCandidate>))]
+[JsonSerializable(typeof(DateCorrectionApplyRequest))]
+[JsonSerializable(typeof(EditableRecord))]
+[JsonSerializable(typeof(EditableRecordActionRequest))]
+[JsonSerializable(typeof(ImportInput))]
+[JsonSerializable(typeof(ImportStatus))]
+[JsonSerializable(typeof(IReadOnlyList<ImportStatus>))]
+[JsonSerializable(typeof(GenerateBarcodesRequest))]
 public sealed partial class PosJsonContext : JsonSerializerContext
 {
 }

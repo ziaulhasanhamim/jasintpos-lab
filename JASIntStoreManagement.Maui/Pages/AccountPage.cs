@@ -79,11 +79,28 @@ public sealed class AccountPage(AuthUserResponse user, Action onSignedOut, Actio
                                 setDarkMode(PosColors.IsDark);
                             }).Margin(0, 0, 8, 8),
                             PosUi.Pill(
-                                $"SignalR: {liveState}",
+                                liveState == RealtimeConnectionState.Connected && !string.IsNullOrWhiteSpace(realtime.ActiveTransport)
+                                    ? $"SignalR: Connected ({realtime.ActiveTransport})"
+                                    : $"SignalR: {liveState}",
                                 liveState == RealtimeConnectionState.Connected ? PosColors.SuccessSoft : PosColors.WarningSoft,
                                 liveState == RealtimeConnectionState.Connected ? PosColors.SuccessText : PosColors.WarningText).Margin(0, 0, 8, 8),
-                            PosUi.SecondaryButton("Reconnect Live Hub", () => _ = realtime.ConnectAsync(), !busy).Margin(0, 0, 8, 8)
+                            PosUi.SecondaryButton(
+                                liveState == RealtimeConnectionState.Connecting ? "Connecting…" : "Reconnect Live Hub",
+                                () => _ = realtime.ConnectAsync(),
+                                !busy && liveState != RealtimeConnectionState.Connecting).Margin(0, 0, 8, 8)
                         ).Wrap(Microsoft.Maui.Layouts.FlexWrap.Wrap),
+
+                        !string.IsNullOrWhiteSpace(realtime.LastError) && liveState != RealtimeConnectionState.Connected
+                            ? PosUi.Banner($"Hub issue: {realtime.LastError}", isError: true)
+                            : BoxView().HeightRequest(0),
+
+                        realtime.LastConnectedAt.HasValue || realtime.RecentEvents.Count > 0
+                            ? Label(realtime.RecentEvents.Count > 0
+                                    ? $"Live feed: {string.Join("  |  ", realtime.RecentEvents.Take(3))}"
+                                    : $"Last connected: {realtime.LastConnectedAt!.Value.ToLocalTime():HH:mm:ss}")
+                                .FontSize(11)
+                                .TextColor(PosColors.TextMuted)
+                            : BoxView().HeightRequest(0),
 
                         Label("Granted Policies")
                             .FontSize(12)

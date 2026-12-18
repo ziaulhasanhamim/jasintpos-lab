@@ -22,7 +22,8 @@ public sealed class BillViewerModal(
 
         var (format, setFormat) = UseState(string.IsNullOrWhiteSpace(initialFormat) ? "a4" : initialFormat);
         var (bill, setBill) = UseState<SaleBill?>(null);
-        var (htmlContent, setHtmlContent) = UseState<string?>(null);
+        var (pdfPath, setPdfPath) = UseState<string?>(null);
+        var (androidPages, setAndroidPages) = UseState<IReadOnlyList<string>>([]);
         var (thermalText, setThermalText) = UseState<string?>(null);
         var (loading, setLoading) = UseState(true);
         var (voidReason, setVoidReason) = UseState("");
@@ -34,16 +35,19 @@ public sealed class BillViewerModal(
         UseEffect(() =>
         {
             var cts = new CancellationTokenSource();
-            _ = LoadBillDataAsync(api, printService, billId, format, setBill, setHtmlContent, setThermalText, setLoading, setError, cts.Token);
+            _ = LoadBillDataAsync(
+                api, printService, billId, format,
+                setBill, setPdfPath, setAndroidPages, setThermalText,
+                setLoading, setError, cts.Token);
             return () => cts.Cancel();
         }, billId, format, reloadTick);
 
-        var title = bill is not null ? $"Invoice {bill.Number}" : $"Invoice #{billId}";
+        var title = bill is not null ? $"Invoice #{bill.Id} ({bill.Number})" : $"Invoice #{billId}";
 
         var controls = ScrollView(
             HStack(
-                PosUi.ChipButton("Full A4 Invoice", format == "a4", () => setFormat("a4")),
-                PosUi.ChipButton("80mm Thermal HTML", format == "thermal", () => setFormat("thermal")),
+                PosUi.ChipButton("Full A4 Invoice (PDF)", format == "a4", () => setFormat("a4")),
+                PosUi.ChipButton("80mm Thermal (PDF)", format == "thermal", () => setFormat("thermal")),
                 PosUi.ChipButton("80mm Text", format == "text80", () => setFormat("text80")),
                 PosUi.ChipButton("58mm Text", format == "text58", () => setFormat("text58"))
             ).Spacing(6)
@@ -52,27 +56,48 @@ public sealed class BillViewerModal(
         VisualNode preview;
         if (loading)
         {
-            preview = PosUi.LoadingBox("Generating bill from server…");
+            preview = PosUi.LoadingBox("Generating PDF invoice from server…");
         }
-        else if (format is "a4" or "thermal" && !string.IsNullOrWhiteSpace(htmlContent))
+        else if (format is "a4" or "thermal" && !string.IsNullOrWhiteSpace(pdfPath))
         {
-            preview = Border(
-                new MauiReactor.WebView()
-                    .Source(new MauiControls.HtmlWebViewSource { Html = htmlContent })
-                    .HeightRequest(isCompact ? 340 : 420)
-            )
-            .StrokeShape(new RoundRectangle().CornerRadius(10))
-            .Stroke(PosColors.Border)
-            .StrokeThickness(1)
-            .BackgroundColor(Colors.White);
+            if (androidPages.Count > 0)
+            {
+                var pagesStack = new MauiReactor.VStack().Spacing(8);
+                foreach (var imgPath in androidPages)
+                {
+                    pagesStack.Add(Border(
+                        Image(MauiControls.ImageSource.FromFile(imgPath)).Aspect(Aspect.AspectFit)
+                    )
+                    .StrokeShape(new RoundRectangle().CornerRadius(8))
+                    .Stroke(PosColors.Border)
+                    .StrokeThickness(1)
+                    .BackgroundColor(Colors.White));
+                }
+
+                preview = ScrollView(pagesStack).HeightRequest(isCompact ? 340 : 440);
+            }
+            else
+            {
+                preview = Border(
+                    new MauiReactor.WebView()
+                        .Source(new MauiControls.UrlWebViewSource { Url = new Uri(pdfPath).AbsoluteUri })
+                        .HeightRequest(isCompact ? 360 : 460)
+                )
+                .StrokeShape(new RoundRectangle().CornerRadius(10))
+                .Stroke(PosColors.Border)
+                .StrokeThickness(1)
+                .BackgroundColor(Colors.White);
+            }
         }
         else if (!string.IsNullOrWhiteSpace(thermalText))
         {
             preview = Border(
-                new MauiReactor.Label(thermalText)
-                    .FontFamily("Courier")
-                    .FontSize(12)
-                    .TextColor(PosColors.TextPrimary)
+                ScrollView(
+                    new MauiReactor.Label(thermalText)
+                        .FontFamily("Courier")
+                        .FontSize(12)
+                        .TextColor(PosColors.TextPrimary)
+                ).HeightRequest(isCompact ? 320 : 400)
             )
             .StrokeShape(new RoundRectangle().CornerRadius(10))
             .Stroke(PosColors.Border)
@@ -82,15 +107,18 @@ public sealed class BillViewerModal(
         }
         else
         {
-            preview = PosUi.EmptyCard("Bill preview unavailable", "Try refreshing or opening another format.");
+            preview = PosUi.EmptyCard("PDF preview unavailable", "Try refreshing or tapping Open PDF.");
         }
 
+        var canPrintOrShare = !loading && bill is not null && !bill.IsVoided;
         var actionRow = FlexLayout(
-            PosUi.PrimaryButton("Print / Open Browser", () => _ = OpenBrowserAsync(api, printService, billId, bill?.Number ?? $"INV-{billId}", format, setError, setNotice), !loading && bill is not null && bill.IsVoided != true)
+            PosUi.PrimaryButton("Print PDF", () => _ = PrintPdfAsync(printService, billId, bill?.Number ?? $"INV-{billId}", format, pdfPath, setError, setNotice), canPrintOrShare)
+                .Margin(0, 0, 6, 6),
+            PosUi.SecondaryButton("Open PDF", () => _ = OpenPdfAsync(printService, billId, bill?.Number ?? $"INV-{billId}", format, pdfPath, setError, setNotice), !loading && bill is not null)
+                .Margin(0, 0, 6, 6),
+            PosUi.SecondaryButton("Share PDF", () => _ = ShareAsync(printService, billId, bill?.Number ?? $"INV-{billId}", format, pdfPath, setError), bill is not null)
                 .Margin(0, 0, 6, 6),
             PosUi.SecondaryButton("Copy Text", () => _ = CopyTextAsync(printService, billId, setNotice, setError), bill is not null)
-                .Margin(0, 0, 6, 6),
-            PosUi.SecondaryButton("Share", () => _ = ShareAsync(api, printService, billId, bill?.Number ?? $"INV-{billId}", format, setError), bill is not null)
                 .Margin(0, 0, 6, 6),
             onExchange is not null && bill is not null && !bill.IsVoided
                 ? PosUi.SecondaryButton("Exchange / Return", () => onExchange(bill)).Margin(0, 0, 6, 6)
@@ -115,7 +143,7 @@ public sealed class BillViewerModal(
             }.Spacing(8), padding: new Thickness(12), background: PosColors.DangerSoft, stroke: PosColors.DangerBorder));
         }
 
-        return PosUi.ModalOverlay(body, onClose, title, isCompact, maxWidth: isCompact ? 580 : 860);
+        return PosUi.ModalOverlay(body, onClose, title, isCompact, maxWidth: isCompact ? 580 : 900);
     }
 
     private static async Task LoadBillDataAsync(
@@ -124,7 +152,8 @@ public sealed class BillViewerModal(
         int billId,
         string format,
         Action<SaleBill?> setBill,
-        Action<string?> setHtml,
+        Action<string?> setPdfPath,
+        Action<IReadOnlyList<string>> setAndroidPages,
         Action<string?> setText,
         Action<bool> setLoading,
         Action<string?> setError,
@@ -137,12 +166,14 @@ public sealed class BillViewerModal(
             var billTask = api.GetBillAsync(billId, ct);
             if (format is "a4" or "thermal")
             {
-                var htmlTask = printService.LoadInvoiceHtmlAsync(billId, format, ct);
-                await Task.WhenAll(billTask, htmlTask).ConfigureAwait(false);
+                var pdfTask = printService.LoadInvoicePdfFileAsync(billId, format, ct);
+                await Task.WhenAll(billTask, pdfTask).ConfigureAwait(false);
+                var renderedPages = await printService.RenderPdfPagesForPreviewAsync(pdfTask.Result, ct).ConfigureAwait(false);
                 if (!ct.IsCancellationRequested)
                 {
                     setBill(billTask.Result);
-                    setHtml(htmlTask.Result);
+                    setPdfPath(pdfTask.Result);
+                    setAndroidPages(renderedPages);
                 }
             }
             else
@@ -153,6 +184,8 @@ public sealed class BillViewerModal(
                 if (!ct.IsCancellationRequested)
                 {
                     setBill(billTask.Result);
+                    setPdfPath(null);
+                    setAndroidPages([]);
                     setText(txtTask.Result.Text);
                 }
             }
@@ -168,14 +201,49 @@ public sealed class BillViewerModal(
         }
     }
 
-    private static async Task OpenBrowserAsync(PosApiClient api, ReceiptPrintService ps, int billId, string number, string format, Action<string?> setError, Action<string?> setNotice)
+    private static async Task<string> EnsurePdfPathAsync(ReceiptPrintService ps, int billId, string format, string? currentPath)
+    {
+        var pdfFormat = format is "thermal" or "text80" or "text58" ? "thermal" : "a4";
+        if (!string.IsNullOrWhiteSpace(currentPath) && File.Exists(currentPath) &&
+            currentPath.EndsWith($"_{pdfFormat}.pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            return currentPath;
+        }
+        return await ps.LoadInvoicePdfFileAsync(billId, pdfFormat);
+    }
+
+    private static async Task PrintPdfAsync(
+        ReceiptPrintService ps,
+        int billId,
+        string number,
+        string format,
+        string? currentPath,
+        Action<string?> setError,
+        Action<string?> setNotice)
     {
         try
         {
-            var htmlFormat = format == "thermal" || format == "text80" || format == "text58" ? "thermal" : "a4";
-            var html = await api.GetBillInvoiceHtmlAsync(billId, htmlFormat);
-            await ps.OpenHtmlInBrowserAsync(number, html);
-            setNotice($"Opened {number} ({htmlFormat.ToUpperInvariant()}) for printing.");
+            var path = await EnsurePdfPathAsync(ps, billId, format, currentPath);
+            await ps.PrintPdfAsync(path, $"JAS Invoice {number}");
+            setNotice($"Opened system print dialog for Invoice {number} (PDF).");
+        }
+        catch (Exception ex) { setError(ex.Message); }
+    }
+
+    private static async Task OpenPdfAsync(
+        ReceiptPrintService ps,
+        int billId,
+        string number,
+        string format,
+        string? currentPath,
+        Action<string?> setError,
+        Action<string?> setNotice)
+    {
+        try
+        {
+            var path = await EnsurePdfPathAsync(ps, billId, format, currentPath);
+            await ps.OpenFileAsync(path, $"Invoice {number}");
+            setNotice($"Opened {System.IO.Path.GetFileName(path)}.");
         }
         catch (Exception ex) { setError(ex.Message); }
     }
@@ -191,20 +259,25 @@ public sealed class BillViewerModal(
         catch (Exception ex) { setError(ex.Message); }
     }
 
-    private static async Task ShareAsync(PosApiClient api, ReceiptPrintService ps, int billId, string number, string format, Action<string?> setError)
+    private static async Task ShareAsync(
+        ReceiptPrintService ps,
+        int billId,
+        string number,
+        string format,
+        string? currentPath,
+        Action<string?> setError)
     {
         try
         {
-            if (format is "a4" or "thermal")
-            {
-                var html = await api.GetBillInvoiceHtmlAsync(billId, format);
-                var safeName = string.Concat(number.Select(c => char.IsLetterOrDigit(c) || c == '-' ? c : '_'));
-                await ps.ShareTextFileAsync($"Invoice_{safeName}.html", html, $"Invoice {number}");
-            }
-            else
+            if (format is "text80" or "text58")
             {
                 var txt = await ps.LoadThermalTextAsync(billId, format == "text58" ? 58 : 80);
                 await ps.ShareReceiptAsync(number, txt.Text);
+            }
+            else
+            {
+                var path = await EnsurePdfPathAsync(ps, billId, format, currentPath);
+                await ps.ShareFileAsync(path, $"Invoice {number}.pdf");
             }
         }
         catch (Exception ex) { setError(ex.Message); }

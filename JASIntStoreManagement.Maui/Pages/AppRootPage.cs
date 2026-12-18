@@ -30,13 +30,13 @@ public sealed class AppRootPage : HookComponent
         UseEffect(() =>
         {
             var cts = new CancellationTokenSource();
-            void HandleSessionExpired()
+            void HandleSessionExpired() => MainThread.BeginInvokeOnMainThread(() =>
             {
                 _ = realtime.DisconnectAsync();
                 setUser(null);
-            }
-            void HandleThemeChanged() => setThemeTick(themeTick + 1);
-            void HandleLiveState(RealtimeConnectionState st) => setLiveState(st);
+            });
+            void HandleThemeChanged() => MainThread.BeginInvokeOnMainThread(() => setThemeTick(themeTick + 1));
+            void HandleLiveState(RealtimeConnectionState st) => MainThread.BeginInvokeOnMainThread(() => setLiveState(st));
 
             api.SessionExpired += HandleSessionExpired;
             PosColors.ThemeChanged += HandleThemeChanged;
@@ -262,7 +262,7 @@ public sealed class AppRootPage : HookComponent
             "stockops" => new StockOperationsPage(user, isCompact),
             "finance" => new FinancePage(user, subSection ?? "drawer", isCompact),
             "parties" => new PartiesPage(user, isCompact),
-            "reports" => new ReportsPage(user, subSection ?? "sales", isCompact),
+            "reports" => new ReportsPage(user, subSection, isCompact),
             "admin" => new AdminPage(user, subSection ?? "servicing", isCompact),
             _ => new AccountPage(user, () => setUser(null), refreshed => setUser(refreshed), isCompact)
         };

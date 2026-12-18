@@ -1489,3 +1489,243 @@ public sealed record RolePermissionMatrixRow(
 
 public sealed record RolePermissionToggle(string RoleName, string PolicyName, bool Granted);
 public sealed record RolePermissionsUpdateRequest(List<RolePermissionToggle> Grants);
+
+public enum CustomerSegment
+{
+    Vip = 0,
+    Loyal = 1,
+    Regular = 2,
+    New = 3,
+    AtRisk = 4,
+    Dormant = 5,
+    NoOrders = 6
+}
+
+public sealed record CustomerAnalyticsRow(
+    int CustomerId,
+    string Name,
+    string? Phone,
+    int OrderCount,
+    decimal TotalSpend,
+    decimal? EstimatedProfit,
+    decimal AverageOrderValue,
+    DateTimeOffset? FirstOrderAt,
+    DateTimeOffset? LastOrderAt,
+    int? DaysSinceLastOrder,
+    decimal CurrentBalance,
+    CustomerSegment Segment);
+
+public sealed record CustomerSegmentSummary(
+    CustomerSegment Segment,
+    string Label,
+    int CustomerCount,
+    decimal TotalSpend,
+    decimal SharePercent);
+
+public sealed record CustomerAnalyticsReport
+{
+    public DateOnly? StartDate { get; init; }
+    public DateOnly? EndDate { get; init; }
+    public bool CanSeeProfit { get; init; }
+    public int TotalCustomers { get; init; }
+    public int ActiveCustomers { get; init; }
+    public int RepeatCustomers { get; init; }
+    public decimal RepeatBuyerRatePercent { get; init; }
+    public decimal NamedCustomerSales { get; init; }
+    public decimal WalkInSales { get; init; }
+    public int WalkInOrders { get; init; }
+    public decimal WalkInSharePercent { get; init; }
+    public decimal TotalOutstandingDue { get; init; }
+    public decimal AverageCustomerLifetimeValue { get; init; }
+    public IReadOnlyList<CustomerSegmentSummary> Segments { get; init; } = [];
+    public IReadOnlyList<CustomerAnalyticsRow> Customers { get; init; } = [];
+}
+
+public enum MarginQuadrant { Star, CashCow, Opportunity, Laggard }
+public enum ProductTrendStatus { Stable = 0, RisingToStar = 1, ImprovingMargin = 2, DecliningVolume = 3, SlippingToLaggard = 4, NewOrInsufficientData = 5 }
+
+public sealed record MarginMatrixRow(
+    int ProductId,
+    string ProductName,
+    string CategoryName,
+    decimal UnitsSold,
+    decimal TotalRevenue,
+    decimal TotalCost,
+    decimal TotalProfit,
+    decimal MarginPercent,
+    MarginQuadrant Quadrant,
+    decimal ForecastUnitsSold = 0m,
+    decimal ForecastMarginPercent = 0m,
+    ProductTrendStatus TrendStatus = ProductTrendStatus.Stable,
+    MarginQuadrant? ForecastQuadrant = null,
+    float ClusterDistance = 0f)
+{
+    public string? SupplierName { get; init; }
+    public string? Barcode { get; init; }
+}
+
+public sealed record MarginMatrixReportData(
+    DateOnly StartDate,
+    DateOnly EndDate,
+    int? LocationId,
+    decimal MedianVolume,
+    decimal MedianMargin,
+    int StarsCount,
+    int CashCowsCount,
+    int OpportunitiesCount,
+    int LaggardsCount,
+    IReadOnlyList<Lookup> Locations,
+    IReadOnlyList<MarginMatrixRow> Items,
+    bool IsMlPowered = false,
+    bool IsFallback = false,
+    string AnalysisMode = "ai");
+
+public sealed record SalesTimingBucket(int Sales, int Returns, decimal NetSales);
+public sealed record SalesTimingReport(
+    ReportRange Range,
+    string TimeZone,
+    IReadOnlyList<Lookup> Locations,
+    IReadOnlyList<SalesTimingBucket> Weekdays,
+    IReadOnlyList<SalesTimingBucket> Hours);
+
+public sealed record OutstandingAccount(int Id, string Name, decimal Balance);
+public sealed record OutstandingAccountsReport(PagedResult<OutstandingAccount> Rows, decimal Due, decimal Credit);
+
+public sealed record StockStatementRow(
+    DateOnly Date,
+    DateTimeOffset OccurredAt,
+    string Type,
+    string Reference,
+    string? ReferenceUrl,
+    string LocationName,
+    decimal QuantityChange,
+    decimal RunningBalance,
+    decimal UnitCost,
+    decimal ValueChange,
+    string? Notes);
+
+public sealed record StockStatement(
+    int ProductId,
+    string ProductName,
+    string? Sku,
+    string Unit,
+    int? LocationId,
+    string? LocationName,
+    ReportRange Range,
+    decimal OpeningQuantity,
+    decimal InQuantity,
+    decimal OutQuantity,
+    decimal ClosingQuantity,
+    decimal CurrentCostPrice,
+    decimal ClosingValue,
+    IReadOnlyList<StockStatementRow> Rows,
+    int TotalCount,
+    int CurrentPage,
+    IReadOnlyList<Lookup> AvailableProducts,
+    IReadOnlyList<Lookup> AvailableLocations);
+
+public sealed record ServicingReportTechnicianRow(
+    int TechnicianId,
+    string TechnicianName,
+    string LocationName,
+    decimal CommissionRate,
+    int DaysWorked,
+    decimal TotalServicing,
+    decimal TotalCost,
+    decimal TotalProfit,
+    decimal TechnicianCut,
+    decimal ShopProfit);
+
+public sealed record ServicingReportData(
+    DateOnly StartDate,
+    DateOnly EndDate,
+    int? LocationId,
+    int? TechnicianId,
+    string? Search,
+    MobileServicingSummaryDto Summary,
+    IReadOnlyList<Lookup> Locations,
+    IReadOnlyList<TechnicianDto> Technicians,
+    IReadOnlyList<ServicingReportTechnicianRow> TechnicianSummaries,
+    IReadOnlyList<MobileServicingEntryDto> Entries);
+
+public sealed record DeliveryMarginOrderDto(
+    int ClearingEntryId, int SaleId, string SaleNumber, DateOnly BusinessDate, DateOnly SettledDate,
+    string StockLocationName, string? CustomerName, string? DeliveryCourier, string? TrackingNumber,
+    decimal CodAmount, decimal DeliveryCharged, decimal? ActualDeliveryCost, decimal? Margin,
+    bool PaidViaCourierExpense, bool IsProportionalAllocation);
+
+public sealed record DeliveryMarginCourierSummaryDto(
+    string Courier, int OrderCount, int DeductedOrderCount,
+    decimal TotalCodAmount, decimal TotalDeliveryCharged, decimal TotalActualCost, decimal TotalMargin);
+
+public sealed record DeliveryMarginMonthSummaryDto(
+    DateOnly Month, int OrderCount, int DeductedOrderCount,
+    decimal TotalCodAmount, decimal TotalDeliveryCharged, decimal TotalActualCost, decimal TotalMargin);
+
+public sealed record DeliveryMarginReportDto(
+    DateOnly StartDate, DateOnly EndDate, int? LocationId,
+    IReadOnlyList<DeliveryMarginOrderDto> Orders,
+    IReadOnlyList<DeliveryMarginCourierSummaryDto> ByCourier,
+    IReadOnlyList<DeliveryMarginMonthSummaryDto> ByMonth,
+    decimal TotalDeliveryChargedOnDeductedOrders,
+    decimal TotalActualDeliveryCostOnOrders,
+    decimal TotalOrderMargin,
+    decimal TotalCourierCategoryExpense)
+{
+    public decimal TotalDeliveryFines { get; init; }
+    public decimal TotalCourierReturnExpense { get; init; }
+    public int ReturnedOrderCount { get; init; }
+    public decimal TotalDeliveryChargedAllOrders { get; init; }
+}
+
+public sealed record DateCorrectionCandidate(
+    int Id, string RecordType, string DisplayTitle, DateTimeOffset CurrentTimestamp,
+    DateOnly BusinessDate, decimal Amount, string? Reference, string? Details);
+
+public sealed record DateCorrectionApplyRequest(
+    string RecordType, int? RecordId, List<int>? RecordIds, DateTimeOffset NewTimestamp, string Reason);
+
+public sealed record RecordChangeRow(DateTimeOffset At, string Action, string Reason, string Actor);
+public sealed record RecordStockEffect(string Product, decimal Quantity, string Unit);
+public sealed record EditableRecord(
+    string Kind, int Id, string Name, DateTimeOffset At, int? PartyId, bool Deleted, string Revision,
+    IReadOnlyList<Lookup> Parties, IReadOnlyList<RecordChangeRow> History)
+{
+    public decimal? Total { get; init; }
+    public decimal? Paid { get; init; }
+    public IReadOnlyList<RecordStockEffect> StockEffects { get; init; } = [];
+}
+
+public sealed record EditableRecordActionRequest(int? PartyId, string? NewTimestamp, string Reason, string ExpectedRevision, bool Delete = false);
+
+public sealed record ImportInput(Guid RequestId, string FileName, string Json, int? LocationId = null, DateOnly? Date = null, string Notes = "");
+public sealed record ImportStatus(Guid Id, string Kind, string FileName, string Status, string? Message, DateTimeOffset CreatedAt, DateTimeOffset? FinishedAt)
+{
+    public bool Active => Status is "Queued" or "Processing";
+}
+public sealed record GenerateBarcodesRequest(List<int> Ids);
+
+public sealed record FinancialMonthValues(
+    decimal Sales, decimal Cogs, decimal Expenses, decimal Payroll,
+    decimal Delivery, decimal Servicing, decimal StockVariance, decimal CashVariance)
+{
+    public decimal GrossProfit => Sales - Cogs;
+    public decimal NetProfit => GrossProfit + Delivery + Servicing - Expenses - Payroll + StockVariance + CashVariance;
+}
+
+public sealed record FinancialMonthRow(DateOnly Month, FinancialMonthValues Actual);
+
+public sealed record FinancialMonthRange(
+    DateOnly First, DateOnly Last, DateOnly Today, int? LocationId,
+    string LocationName, IReadOnlyList<FinancialMonthRow> Months, bool DeliveryEnabled)
+{
+    public FinancialMonthValues Actual => new(
+        Months.Sum(m => m.Actual.Sales),
+        Months.Sum(m => m.Actual.Cogs),
+        Months.Sum(m => m.Actual.Expenses),
+        Months.Sum(m => m.Actual.Payroll),
+        Months.Sum(m => m.Actual.Delivery),
+        Months.Sum(m => m.Actual.Servicing),
+        Months.Sum(m => m.Actual.StockVariance),
+        Months.Sum(m => m.Actual.CashVariance));
+}

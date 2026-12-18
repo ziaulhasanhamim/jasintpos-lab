@@ -44,6 +44,37 @@ public static class MauiProgram
                 nativeView.AddGestureRecognizer(hover);
             }
         });
+        Microsoft.Maui.Handlers.WebViewHandler.Mapper.AppendToMapping("LocalPdfAccess", (handler, view) =>
+        {
+            if (handler.PlatformView is WebKit.WKWebView wk &&
+                view.Source is Microsoft.Maui.Controls.UrlWebViewSource urlSource &&
+                !string.IsNullOrWhiteSpace(urlSource.Url) &&
+                urlSource.Url.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+            {
+                var fileUrl = Foundation.NSUrl.FromString(urlSource.Url);
+                var cacheDir = Foundation.NSUrl.FromFilename(FileSystem.CacheDirectory);
+                if (fileUrl is not null)
+                {
+                    wk.LoadFileUrl(fileUrl, cacheDir);
+                }
+            }
+        });
+#elif IOS
+        Microsoft.Maui.Handlers.WebViewHandler.Mapper.AppendToMapping("LocalPdfAccess", (handler, view) =>
+        {
+            if (handler.PlatformView is WebKit.WKWebView wk &&
+                view.Source is Microsoft.Maui.Controls.UrlWebViewSource urlSource &&
+                !string.IsNullOrWhiteSpace(urlSource.Url) &&
+                urlSource.Url.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+            {
+                var fileUrl = Foundation.NSUrl.FromString(urlSource.Url);
+                var cacheDir = Foundation.NSUrl.FromFilename(FileSystem.CacheDirectory);
+                if (fileUrl is not null)
+                {
+                    wk.LoadFileUrl(fileUrl, cacheDir);
+                }
+            }
+        });
 #elif WINDOWS
         Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping("HandCursor", (handler, _) =>
         {

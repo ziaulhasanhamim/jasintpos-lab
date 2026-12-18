@@ -13,6 +13,7 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
     {
         var api = Services.GetRequiredService<PosApiClient>();
         var realtime = Services.GetRequiredService<PosRealtimeClient>();
+        var printService = Services.GetRequiredService<ReceiptPrintService>();
         var currency = user.CurrencyCode;
         var canManage = user.HasPolicy(PosPolicies.ManageInventory);
         var canAdjust = user.HasPolicy(PosPolicies.ManageStockAdjustment);
@@ -91,6 +92,13 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
         var (intelData, setIntelData) = UseState<StockIntelligenceReportData?>(null);
         var (valData, setValData) = UseState<InventoryValueReport?>(null);
         var (extraLoading, setExtraLoading) = UseState(false);
+        var (labelSize, setLabelSize) = UseState("40x25");
+        var (labelCopies, setLabelCopies) = UseState("1");
+        var (printingLabels, setPrintingLabels) = UseState(false);
+        var (importJobs, setImportJobs) = UseState<IReadOnlyList<ImportStatus>>([]);
+        var (importFileName, setImportFileName) = UseState("products.json");
+        var (importJson, setImportJson) = UseState("");
+        var (importNotes, setImportNotes) = UseState("");
 
         UseEffect(() =>
         {
@@ -123,6 +131,12 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
             {
                 var cts = new CancellationTokenSource();
                 _ = LoadValuationAsync(api, selectedLocationId, selectedSupplierId, selectedCategoryId, search, page, setValData, setExtraLoading, setError, cts.Token);
+                return () => cts.Cancel();
+            }
+            if (catalogTab == "import")
+            {
+                var cts = new CancellationTokenSource();
+                _ = LoadImportsAsync(api, setImportJobs, setExtraLoading, setError, cts.Token);
                 return () => cts.Cancel();
             }
             return () => { };
@@ -191,7 +205,8 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
                     PosUi.ChipButton("Products", catalogTab == "products", () => setCatalogTab("products")),
                     PosUi.ChipButton("Categories", catalogTab == "categories", () => setCatalogTab("categories")),
                     canManage ? PosUi.ChipButton("Attributes", catalogTab == "attributes", () => setCatalogTab("attributes")) : BoxView().WidthRequest(0),
-                    canManage ? PosUi.ChipButton($"Bulk Edit ({selectedIds.Count})", catalogTab == "bulk", () => setCatalogTab("bulk")) : BoxView().WidthRequest(0),
+                    canManage ? PosUi.ChipButton($"Bulk & Labels ({selectedIds.Count})", catalogTab == "bulk", () => setCatalogTab("bulk")) : BoxView().WidthRequest(0),
+                    canManage ? PosUi.ChipButton("JSON Import", catalogTab == "import", () => setCatalogTab("import")) : BoxView().WidthRequest(0),
                     PosUi.ChipButton("Stock Intelligence", catalogTab == "intelligence", () => setCatalogTab("intelligence")),
                     PosUi.ChipButton("Valuation", catalogTab == "valuation", () => setCatalogTab("valuation"))
                 ).Spacing(6).Padding(0, 4)
@@ -336,6 +351,7 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
                         "attributes" => RenderAttributesTab(attributes, newAttrName, canManage, setNewAttrName,
                             () => _ = CreateAttributeAsync(api, newAttrName, setNewAttrName, setAttributes, setError, setNotice)),
                         "bulk" => RenderBulkEditTab(items, selectedIds, categories, suppliers, bulkCatId, bulkSupId,
+                            labelSize, labelCopies, printingLabels,
                             id =>
                             {
                                 var next = new HashSet<int>(selectedIds);
@@ -344,8 +360,14 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
                             },
                             () => setSelectedIds(items.Select(i => i.Id).ToHashSet()),
                             () => setSelectedIds([]),
-                            setBulkCatId, setBulkSupId,
-                            () => _ = ApplyBulkEditAsync(api, selectedIds, bulkCatId, bulkSupId, setSelectedIds, setReloadTick, reloadTick, setError, setNotice)),
+                            setBulkCatId, setBulkSupId, setLabelSize, setLabelCopies,
+                            () => _ = ApplyBulkEditAsync(api, selectedIds, bulkCatId, bulkSupId, setSelectedIds, setReloadTick, reloadTick, setError, setNotice),
+                            action => _ = PrintBarcodeLabelsAsync(printService, selectedIds, labelCopies, labelSize, action, setPrintingLabels, setError, setNotice)),
+                        "import" => RenderImportTab(importJobs, importFileName, importJson, importNotes, extraLoading,
+                            setImportFileName, setImportJson, setImportNotes,
+                            () => _ = PickImportFileAsync(setImportFileName, setImportJson, setError),
+                            () => _ = EnqueueImportAsync(api, importFileName, importJson, importNotes, setImportJson, setImportNotes, setImportJobs, setExtraLoading, setError, setNotice),
+                            () => _ = LoadImportsAsync(api, setImportJobs, setExtraLoading, setError, CancellationToken.None)),
                         "intelligence" => RenderIntelligenceTab(intelData, extraLoading, currency,
                             () => _ = LoadIntelligenceAsync(api, selectedLocationId, setIntelData, setExtraLoading, setError, CancellationToken.None, true)),
                         "valuation" => RenderValuationTab(valData, extraLoading, currency),
@@ -936,12 +958,18 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
         IReadOnlyList<Lookup> suppliers,
         int? targetCatId,
         int? targetSupId,
+        string labelSize,
+        string labelCopies,
+        bool printingLabels,
         Action<int> onToggle,
         Action onSelectAll,
         Action onClearAll,
         Action<int?> setTargetCatId,
         Action<int?> setTargetSupId,
-        Action onApply)
+        Action<string> setLabelSize,
+        Action<string> setLabelCopies,
+        Action onApply,
+        Action<string> onLabelsAction)
     {
         var stack = new MauiReactor.VStack().Spacing(10);
         var catChips = new MauiReactor.HStack { PosUi.ChipButton("No Change", targetCatId is null, () => setTargetCatId(null)) }.Spacing(6);
@@ -959,7 +987,7 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
 
         stack.Add(PosUi.Card(new MauiReactor.VStack
         {
-            new MauiReactor.Label($"Bulk Edit ({selectedIds.Count} selected from current page)").FontSize(15).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+            new MauiReactor.Label($"Bulk Edit & Barcode Labels ({selectedIds.Count} selected)").FontSize(15).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
             new MauiReactor.HStack
             {
                 PosUi.SecondaryButton("Select Page", onSelectAll),
@@ -969,7 +997,24 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
             new MauiReactor.Label("Target Category:").FontSize(12).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextSecondary),
             new MauiReactor.ScrollView(catChips).Orientation(ScrollOrientation.Horizontal),
             new MauiReactor.Label("Target Supplier:").FontSize(12).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextSecondary),
-            new MauiReactor.ScrollView(supChips).Orientation(ScrollOrientation.Horizontal)
+            new MauiReactor.ScrollView(supChips).Orientation(ScrollOrientation.Horizontal),
+
+            new MauiReactor.BoxView().HeightRequest(1).Color(PosColors.Border),
+            new MauiReactor.Label("Printable Barcode Label Roll (PDF)").FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+            new MauiReactor.ScrollView(new MauiReactor.HStack
+            {
+                PosUi.ChipButton("30×20mm Roll", labelSize == "30x20", () => setLabelSize("30x20")),
+                PosUi.ChipButton("40×25mm Roll", labelSize == "40x25", () => setLabelSize("40x25")),
+                PosUi.ChipButton("50×30mm Roll", labelSize == "50x30", () => setLabelSize("50x30")),
+                PosUi.ChipButton("A4 Sheet", labelSize == "a4", () => setLabelSize("a4"))
+            }.Spacing(6)).Orientation(ScrollOrientation.Horizontal),
+            PosUi.InputField("Copies per Item", labelCopies, setLabelCopies, "1", keyboard: Keyboard.Numeric),
+            new MauiReactor.FlexLayout
+            {
+                PosUi.PrimaryButton(printingLabels ? "Generating…" : "Print Labels (PDF)", () => onLabelsAction("print"), selectedIds.Count > 0 && !printingLabels, PosColors.Success).Margin(0, 0, 8, 6),
+                PosUi.SecondaryButton("Open PDF", () => onLabelsAction("open"), selectedIds.Count > 0 && !printingLabels).Margin(0, 0, 8, 6),
+                PosUi.SecondaryButton("Share PDF", () => onLabelsAction("share"), selectedIds.Count > 0 && !printingLabels).Margin(0, 0, 8, 6)
+            }.Wrap(Microsoft.Maui.Layouts.FlexWrap.Wrap)
         }.Spacing(8)));
 
         foreach (var item in items)
@@ -981,11 +1026,63 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
                 new MauiReactor.VStack
                 {
                     new MauiReactor.Label(cap.Name).FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
-                    new MauiReactor.Label($"{cap.Category ?? "Uncategorized"} · {cap.Supplier}").FontSize(11).TextColor(PosColors.TextMuted)
+                    new MauiReactor.Label($"{cap.Category ?? "Uncategorized"} · {cap.Supplier} · Barcode: {cap.Barcode ?? "Auto"}").FontSize(11).TextColor(PosColors.TextMuted)
                 }.GridColumn(0),
                 PosUi.Pill(sel ? "Selected" : "Tap to select", sel ? PosColors.Primary : PosColors.SurfaceMuted, sel ? Colors.White : PosColors.TextSecondary).GridColumn(1)
             }.Rows("Auto").Columns("*,Auto"), () => onToggle(cap.Id), padding: new Thickness(10),
             background: sel ? PosColors.PrimarySoft : PosColors.Surface));
+        }
+        return stack;
+    }
+
+    private static VisualNode RenderImportTab(
+        IReadOnlyList<ImportStatus> jobs,
+        string fileName,
+        string json,
+        string notes,
+        bool busy,
+        Action<string> setFileName,
+        Action<string> setJson,
+        Action<string> setNotes,
+        Action onPickFile,
+        Action onEnqueue,
+        Action onRefresh)
+    {
+        var stack = new MauiReactor.VStack
+        {
+            PosUi.Card(new MauiReactor.VStack
+            {
+                new MauiReactor.Label("Bulk JSON Product Import").FontSize(15).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                new MauiReactor.Label("Choose a .json file or paste product array JSON to queue background server import.").FontSize(12).TextColor(PosColors.TextSecondary),
+                new MauiReactor.HStack
+                {
+                    PosUi.SecondaryButton("Pick .json File", onPickFile, !busy),
+                    PosUi.SecondaryButton("Refresh Status", onRefresh, !busy)
+                }.Spacing(8),
+                PosUi.InputField("File Name", fileName, setFileName, "products.json"),
+                PosUi.InputField("JSON Payload", json, setJson, "[{\"name\":\"...\",\"category\":\"...\",\"supplier\":\"...\",\"sellingPrice\":500}]"),
+                PosUi.InputField("Import Notes", notes, setNotes, "Optional batch note"),
+                PosUi.PrimaryButton(busy ? "Queueing…" : "Queue Product Import", onEnqueue, !busy && !string.IsNullOrWhiteSpace(json))
+            }.Spacing(8))
+        }.Spacing(10);
+
+        if (jobs.Count > 0)
+        {
+            stack.Add(new MauiReactor.Label("Recent Import Jobs").FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary));
+            foreach (var job in jobs)
+            {
+                var bg = job.Status == "Completed" ? PosColors.SuccessSoft : (job.Status == "Failed" ? PosColors.DangerSoft : PosColors.InfoSoft);
+                var fg = job.Status == "Completed" ? PosColors.SuccessText : (job.Status == "Failed" ? PosColors.DangerText : PosColors.InfoText);
+                stack.Add(PosUi.Card(new MauiReactor.Grid
+                {
+                    new MauiReactor.VStack
+                    {
+                        new MauiReactor.Label($"{job.FileName} · {job.CreatedAt.ToLocalTime():yyyy-MM-dd HH:mm}").FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                        new MauiReactor.Label(job.Message ?? "Pending worker pickup").FontSize(11).TextColor(PosColors.TextSecondary)
+                    }.GridColumn(0),
+                    PosUi.Pill(job.Status, bg, fg).GridColumn(1)
+                }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(10)));
+            }
         }
         return stack;
     }
@@ -1106,6 +1203,81 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
         catch (OperationCanceledException) { }
         catch (Exception ex) { setError(ex.Message); }
         finally { setLoading(false); }
+    }
+
+    private static async Task PrintBarcodeLabelsAsync(
+        ReceiptPrintService ps, HashSet<int> selectedIds, string copiesText, string size, string action,
+        Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice)
+    {
+        if (selectedIds.Count == 0) { setError("Select at least one product first."); return; }
+        if (!int.TryParse(copiesText, out var copies) || copies < 1) copies = 1;
+        setBusy(true);
+        setError(null);
+        try
+        {
+            var pdf = await ps.LoadBarcodeLabelsPdfFileAsync(selectedIds.ToList(), Math.Clamp(copies, 1, 100), size);
+            if (action == "share")
+            {
+                await ps.ShareFileAsync(pdf, "Barcode Labels.pdf");
+                setNotice("Ready to share barcode labels PDF.");
+            }
+            else if (action == "open")
+            {
+                await ps.OpenFileAsync(pdf, "Barcode Labels");
+                setNotice($"Opened {System.IO.Path.GetFileName(pdf)}.");
+            }
+            else
+            {
+                await ps.PrintPdfAsync(pdf, "JAS Barcode Labels");
+                setNotice($"Opened print dialog for {selectedIds.Count} item(s) ({size}).");
+            }
+        }
+        catch (Exception ex) { setError(ex.Message); }
+        finally { setBusy(false); }
+    }
+
+    private static async Task LoadImportsAsync(
+        PosApiClient api, Action<IReadOnlyList<ImportStatus>> setJobs, Action<bool> setLoading, Action<string?> setError, CancellationToken ct)
+    {
+        setLoading(true);
+        try { setJobs(await api.GetImportsAsync("products", ct)); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { setError(ex.Message); }
+        finally { setLoading(false); }
+    }
+
+    private static async Task PickImportFileAsync(Action<string> setFileName, Action<string> setJson, Action<string?> setError)
+    {
+        try
+        {
+            var file = await FilePicker.Default.PickAsync(new PickOptions { PickerTitle = "Choose Products JSON File" });
+            if (file is null) return;
+            using var stream = await file.OpenReadAsync();
+            using var reader = new StreamReader(stream);
+            setFileName(file.FileName);
+            setJson(await reader.ReadToEndAsync());
+        }
+        catch (Exception ex) { setError(ex.Message); }
+    }
+
+    private static async Task EnqueueImportAsync(
+        PosApiClient api, string fileName, string json, string notes,
+        Action<string> setJson, Action<string> setNotes, Action<IReadOnlyList<ImportStatus>> setJobs,
+        Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice)
+    {
+        if (string.IsNullOrWhiteSpace(json)) { setError("Select or paste JSON first."); return; }
+        setBusy(true);
+        setError(null);
+        try
+        {
+            await api.EnqueueImportAsync("products", new ImportInput(Guid.NewGuid(), string.IsNullOrWhiteSpace(fileName) ? "products.json" : fileName.Trim(), json, Notes: notes.Trim()));
+            setJson("");
+            setNotes("");
+            setJobs(await api.GetImportsAsync("products"));
+            setNotice("Product import queued for background processing.");
+        }
+        catch (Exception ex) { setError(ex.Message); }
+        finally { setBusy(false); }
     }
 
     private static VisualNode RenderCreateModal(

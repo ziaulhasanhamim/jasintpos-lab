@@ -51,6 +51,20 @@ public sealed class PosApiClient
     public string BaseUrl => _baseUrl;
     public CookieContainer Cookies => _cookies;
     public string SavedUsername => Preferences.Default.Get(UsernamePrefKey, "");
+    public JsonSerializerOptions SerializerOptions => JsonOptions;
+
+    public string GetCookieHeaderFor(string url)
+    {
+        try
+        {
+            var header = _cookies.GetCookieHeader(new Uri(url));
+            return header ?? "";
+        }
+        catch
+        {
+            return "";
+        }
+    }
 
     public event Action? SessionExpired;
 
@@ -817,6 +831,157 @@ public sealed class PosApiClient
         var suffix = qs.Count > 0 ? "?" + string.Join('&', qs) : "";
         return GetAsync<SalesTimelineReportData>($"api/reports/analytics/timeline{suffix}", ct);
     }
+
+    public Task<CustomerAnalyticsReport> GetCustomerAnalyticsAsync(
+        string period = "all", DateOnly? start = null, DateOnly? end = null, string? segment = null, string? search = null, string? sort = null, CancellationToken ct = default)
+    {
+        var qs = new List<string> { $"period={Uri.EscapeDataString(period)}" };
+        if (start.HasValue) qs.Add($"start={start.Value:yyyy-MM-dd}");
+        if (end.HasValue) qs.Add($"end={end.Value:yyyy-MM-dd}");
+        if (!string.IsNullOrWhiteSpace(segment) && segment != "all") qs.Add($"segment={Uri.EscapeDataString(segment)}");
+        if (!string.IsNullOrWhiteSpace(search)) qs.Add($"search={Uri.EscapeDataString(search.Trim())}");
+        if (!string.IsNullOrWhiteSpace(sort)) qs.Add($"sort={Uri.EscapeDataString(sort)}");
+        return GetAsync<CustomerAnalyticsReport>($"api/reports/analytics/customers?{string.Join('&', qs)}", ct);
+    }
+
+    public Task<MarginMatrixReportData> GetMarginMatrixAsync(
+        DateOnly? start = null, DateOnly? end = null, int? locationId = null, int? categoryId = null, int? supplierId = null, string? search = null, string mode = "ai", CancellationToken ct = default)
+    {
+        var qs = new List<string> { $"mode={Uri.EscapeDataString(mode)}" };
+        if (start.HasValue) qs.Add($"start={start.Value:yyyy-MM-dd}");
+        if (end.HasValue) qs.Add($"end={end.Value:yyyy-MM-dd}");
+        if (locationId.HasValue) qs.Add($"locationId={locationId.Value}");
+        if (categoryId.HasValue) qs.Add($"categoryId={categoryId.Value}");
+        if (supplierId.HasValue) qs.Add($"supplierId={supplierId.Value}");
+        if (!string.IsNullOrWhiteSpace(search)) qs.Add($"search={Uri.EscapeDataString(search.Trim())}");
+        return GetAsync<MarginMatrixReportData>($"api/reports/analytics/margin-matrix?{string.Join('&', qs)}", ct);
+    }
+
+    public Task<SalesTimingReport> GetSalesTimingAsync(
+        DateOnly? start = null, DateOnly? end = null, int? locationId = null, CancellationToken ct = default)
+    {
+        var qs = new List<string>();
+        if (start.HasValue) qs.Add($"start={start.Value:yyyy-MM-dd}");
+        if (end.HasValue) qs.Add($"end={end.Value:yyyy-MM-dd}");
+        if (locationId.HasValue) qs.Add($"locationId={locationId.Value}");
+        var suffix = qs.Count > 0 ? "?" + string.Join('&', qs) : "";
+        return GetAsync<SalesTimingReport>($"api/reports/sales-timing{suffix}", ct);
+    }
+
+    public Task<OutstandingAccountsReport> GetOutstandingAccountsAsync(
+        bool suppliers = false, bool credits = false, string? search = null, int page = 1, CancellationToken ct = default)
+    {
+        var qs = new List<string> { $"suppliers={suppliers.ToString().ToLowerInvariant()}", $"credits={credits.ToString().ToLowerInvariant()}", $"page={page}" };
+        if (!string.IsNullOrWhiteSpace(search)) qs.Add($"search={Uri.EscapeDataString(search.Trim())}");
+        return GetAsync<OutstandingAccountsReport>($"api/reports/outstanding-accounts?{string.Join('&', qs)}", ct);
+    }
+
+    public Task<StockStatement> GetStockStatementAsync(
+        int? productId = null, int? locationId = null, string period = "month", DateOnly? start = null, DateOnly? end = null, int page = 1, CancellationToken ct = default)
+    {
+        var qs = new List<string> { $"period={Uri.EscapeDataString(period)}", $"page={page}" };
+        if (productId.HasValue) qs.Add($"productId={productId.Value}");
+        if (locationId.HasValue) qs.Add($"locationId={locationId.Value}");
+        if (start.HasValue) qs.Add($"start={start.Value:yyyy-MM-dd}");
+        if (end.HasValue) qs.Add($"end={end.Value:yyyy-MM-dd}");
+        return GetAsync<StockStatement>($"api/reports/statements/stock?{string.Join('&', qs)}", ct);
+    }
+
+    public Task<ServicingReportData> GetServicingReportAsync(
+        DateOnly? start = null, DateOnly? end = null, int? locationId = null, int? technicianId = null, string? search = null, CancellationToken ct = default)
+    {
+        var qs = new List<string>();
+        if (start.HasValue) qs.Add($"start={start.Value:yyyy-MM-dd}");
+        if (end.HasValue) qs.Add($"end={end.Value:yyyy-MM-dd}");
+        if (locationId.HasValue) qs.Add($"locationId={locationId.Value}");
+        if (technicianId.HasValue) qs.Add($"technicianId={technicianId.Value}");
+        if (!string.IsNullOrWhiteSpace(search)) qs.Add($"search={Uri.EscapeDataString(search.Trim())}");
+        var suffix = qs.Count > 0 ? "?" + string.Join('&', qs) : "";
+        return GetAsync<ServicingReportData>($"api/servicing/report{suffix}", ct);
+    }
+
+    public Task<DeliveryMarginReportDto> GetDeliveryMarginReportAsync(
+        DateOnly? start = null, DateOnly? end = null, int? locationId = null, CancellationToken ct = default)
+    {
+        var qs = new List<string>();
+        if (start.HasValue) qs.Add($"start={start.Value:yyyy-MM-dd}");
+        if (end.HasValue) qs.Add($"end={end.Value:yyyy-MM-dd}");
+        if (locationId.HasValue) qs.Add($"locationId={locationId.Value}");
+        var suffix = qs.Count > 0 ? "?" + string.Join('&', qs) : "";
+        return GetAsync<DeliveryMarginReportDto>($"api/delivery/clearing/margin{suffix}", ct);
+    }
+
+    public Task<FinancialMonthRange> GetMonthRangeAsync(
+        string? from = null, string? to = null, int? locationId = null, CancellationToken ct = default)
+    {
+        var qs = new List<string>();
+        if (!string.IsNullOrWhiteSpace(from)) qs.Add($"from={Uri.EscapeDataString(from)}");
+        if (!string.IsNullOrWhiteSpace(to)) qs.Add($"to={Uri.EscapeDataString(to)}");
+        if (locationId.HasValue) qs.Add($"locationId={locationId.Value}");
+        var suffix = qs.Count > 0 ? "?" + string.Join('&', qs) : "";
+        return GetAsync<FinancialMonthRange>($"api/finance/month-range{suffix}", ct);
+    }
+
+    public async Task<byte[]> DownloadMonthRangeExcelAsync(string from, string to, int? locationId = null, CancellationToken ct = default)
+    {
+        var qs = new List<string> { $"from={Uri.EscapeDataString(from)}", $"to={Uri.EscapeDataString(to)}" };
+        if (locationId.HasValue) qs.Add($"locationId={locationId.Value}");
+        using var response = await _http.GetAsync($"api/finance/report.xlsx?{string.Join('&', qs)}", ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            await ReadErrorAndThrowAsync(response, suppressUnauthorizedEvent: false, ct).ConfigureAwait(false);
+        }
+        return await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<byte[]> GetBillPdfAsync(int id, string format = "a4", CancellationToken ct = default)
+    {
+        using var response = await _http.GetAsync($"api/sales/bill/{id}/pdf?format={Uri.EscapeDataString(format)}", ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            await ReadErrorAndThrowAsync(response, suppressUnauthorizedEvent: false, ct).ConfigureAwait(false);
+        }
+        return await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+    }
+
+    public Task GenerateMissingBarcodesAsync(IReadOnlyList<int> ids, CancellationToken ct = default) =>
+        SendNoContentAsync(HttpMethod.Post, "api/inventory/items/labels/generate-missing", new GenerateBarcodesRequest([.. ids]), ct);
+
+    public async Task<byte[]> GetBarcodeLabelsPdfAsync(IReadOnlyList<int> ids, int copies = 1, string size = "40x25", CancellationToken ct = default)
+    {
+        var idsParam = string.Join(',', ids.Distinct());
+        using var response = await _http.GetAsync($"api/inventory/items/labels/pdf?ids={Uri.EscapeDataString(idsParam)}&copies={copies}&size={Uri.EscapeDataString(size)}", ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            await ReadErrorAndThrowAsync(response, suppressUnauthorizedEvent: false, ct).ConfigureAwait(false);
+        }
+        return await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+    }
+
+    public Task<IReadOnlyList<ImportStatus>> GetImportsAsync(string kind, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<ImportStatus>>($"api/imports/{Uri.EscapeDataString(kind)}", ct);
+
+    public Task<ImportStatus> EnqueueImportAsync(string kind, ImportInput input, CancellationToken ct = default) =>
+        SendAsync<ImportInput, ImportStatus>(HttpMethod.Post, $"api/imports/{Uri.EscapeDataString(kind)}", input, ct);
+
+    public Task<IReadOnlyList<DateCorrectionCandidate>> SearchDateCorrectionsAsync(
+        string type = "sale", string? query = null, DateOnly? from = null, DateOnly? to = null, CancellationToken ct = default)
+    {
+        var qs = new List<string> { $"type={Uri.EscapeDataString(type)}" };
+        if (!string.IsNullOrWhiteSpace(query)) qs.Add($"q={Uri.EscapeDataString(query.Trim())}");
+        if (from.HasValue) qs.Add($"from={from.Value:yyyy-MM-dd}");
+        if (to.HasValue) qs.Add($"to={to.Value:yyyy-MM-dd}");
+        return GetAsync<IReadOnlyList<DateCorrectionCandidate>>($"api/admin/date-corrections?{string.Join('&', qs)}", ct);
+    }
+
+    public Task<UpdatedCountResponse> ApplyDateCorrectionAsync(DateCorrectionApplyRequest request, CancellationToken ct = default) =>
+        SendAsync<DateCorrectionApplyRequest, UpdatedCountResponse>(HttpMethod.Post, "api/admin/date-corrections", request, ct);
+
+    public Task<EditableRecord?> GetEditableRecordAsync(string kind, int id, CancellationToken ct = default) =>
+        GetOptionalAsync<EditableRecord>($"api/admin/records/{Uri.EscapeDataString(kind)}/{id}", ct);
+
+    public Task UpdateEditableRecordAsync(string kind, int id, EditableRecordActionRequest request, CancellationToken ct = default) =>
+        SendNoContentAsync(HttpMethod.Post, $"api/admin/records/{Uri.EscapeDataString(kind)}/{id}", request, ct);
 
     public async Task<string> DownloadCsvReportAsync(
         string kind,

@@ -41,6 +41,10 @@ public static class AdminEndpoints
         group.MapDelete("/trading-calendar/closed/{id:int}", RemoveClosedDayAsync);
 
         group.MapGet("/audit", AuditAsync);
+        group.MapGet("/date-corrections", SearchDateCorrectionsAsync);
+        group.MapPost("/date-corrections", ApplyDateCorrectionAsync);
+        group.MapGet("/records/{kind}/{id:int}", GetEditableRecordAsync);
+        group.MapPost("/records/{kind}/{id:int}", UpdateEditableRecordAsync);
 
         return group;
     }
@@ -161,5 +165,77 @@ public static class AdminEndpoints
                 db.Users.Where(u => u.Id == c.CreatedByUserId).Select(u => u.UserName).FirstOrDefault() ?? "System"));
 
         return await ordered.ToPageAsync(currentPage, currentSize, context.RequestAborted);
+    }
+
+    public sealed record DateCorrectionApplyRequest(
+        string RecordType,
+        int? RecordId,
+        List<int>? RecordIds,
+        DateTimeOffset NewTimestamp,
+        string Reason);
+
+    public sealed record EditableRecordActionRequest(
+        int? PartyId,
+        string? NewTimestamp,
+        string Reason,
+        string ExpectedRevision,
+        bool Delete = false);
+
+    public static Task<IReadOnlyList<DateCorrectionCandidate>> SearchDateCorrectionsAsync(
+        string? type,
+        string? q,
+        DateOnly? from,
+        DateOnly? to,
+        HttpContext context,
+        DateCorrectionService corrections) =>
+        corrections.SearchCandidatesAsync(context.User, type ?? "sale", q, from, to, 60, context.RequestAborted);
+
+    public static async Task<IResult> ApplyDateCorrectionAsync(
+        DateCorrectionApplyRequest input,
+        HttpContext context,
+        DateCorrectionService corrections)
+    {
+        if (input.RecordIds is { Count: > 0 })
+        {
+            var count = await corrections.BulkChangeDateAsync(
+                context.User, input.RecordType, input.RecordIds, input.NewTimestamp, input.Reason, context.RequestAborted);
+            return Results.Ok(new { updated = count });
+        }
+
+        if (!input.RecordId.HasValue || input.RecordId.Value <= 0)
+        {
+            return Results.BadRequest(new InventoryApiError("Select a record to correct."));
+        }
+
+        await corrections.ChangeDateAsync(
+            context.User, input.RecordType, input.RecordId.Value, input.NewTimestamp, input.Reason, context.RequestAborted);
+        return Results.Ok(new { updated = 1 });
+    }
+
+    public static async Task<IResult> GetEditableRecordAsync(
+        string kind,
+        int id,
+        HttpContext context,
+        RecordAdministration records)
+    {
+        var item = await records.FindAsync(context.User, kind, id, context.RequestAborted);
+        return item is null ? Results.NotFound(new InventoryApiError("Record not found.")) : Results.Ok(item);
+    }
+
+    public static async Task<IResult> UpdateEditableRecordAsync(
+        string kind,
+        int id,
+        EditableRecordActionRequest input,
+        HttpContext context,
+        RecordAdministration records)
+    {
+        await records.ChangeAsync(context.User, kind, id, new RecordCorrectionInput
+        {
+            PartyId = input.PartyId,
+            NewTimestamp = input.NewTimestamp,
+            Reason = input.Reason,
+            ExpectedRevision = input.ExpectedRevision
+        }, delete: input.Delete, context.RequestAborted);
+        return Results.NoContent();
     }
 }

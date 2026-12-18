@@ -21,6 +21,11 @@ public static class ReportEndpoints
         group.MapGet("/analytics/suppliers", AnalyticsSuppliersAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
         group.MapGet("/analytics/velocity", AnalyticsVelocityAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
         group.MapGet("/analytics/timeline", AnalyticsTimelineAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
+        group.MapGet("/analytics/customers", AnalyticsCustomersAsync);
+        group.MapGet("/analytics/margin-matrix", AnalyticsMarginMatrixAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
+        group.MapGet("/sales-timing", SalesTimingAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
+        group.MapGet("/outstanding-accounts", OutstandingAccountsAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
+        group.MapGet("/statements/stock", StockStatementAsync).RequireAuthorization(AppPolicies.ManageInventory);
         group.MapGet("/export/{kind}", ExportAsync);
         return group;
     }
@@ -121,6 +126,48 @@ public static class ReportEndpoints
         var (s, e) = ResolveAnalyticsDates(start, end, configuration);
         return analytics.GetSalesTimelineAsync(context.User, s, e, locationId, context.RequestAborted);
     }
+
+    public static Task<CustomerAnalyticsReport> AnalyticsCustomersAsync(
+        string? period, DateOnly? start, DateOnly? end, string? segment, string? search, string? sort,
+        HttpContext context, CustomerService customers, IConfiguration configuration)
+    {
+        DateOnly? s = start;
+        DateOnly? e = end;
+        var today = AccountingCalendar.Today(configuration);
+        if (s is null && e is null && !string.IsNullOrWhiteSpace(period))
+        {
+            switch (period.Trim().ToLowerInvariant())
+            {
+                case "30d": s = today.AddDays(-29); e = today; break;
+                case "90d": s = today.AddDays(-89); e = today; break;
+                case "year": s = new DateOnly(today.Year, 1, 1); e = today; break;
+            }
+        }
+        return customers.GetAnalyticsAsync(context.User, s, e, segment, search, sort, context.RequestAborted);
+    }
+
+    public static Task<MarginMatrixReportData> AnalyticsMarginMatrixAsync(
+        DateOnly? start, DateOnly? end, int? locationId, int? categoryId, int? supplierId, string? search, string? mode,
+        HttpContext context, AnalyticsService analytics, IConfiguration configuration)
+    {
+        var (s, e) = ResolveAnalyticsDates(start, end, configuration);
+        return analytics.GetMarginMatrixAsync(context.User, s, e, locationId, mode ?? "ai", context.RequestAborted, categoryId, supplierId, search);
+    }
+
+    public static Task<SalesTimingReport> SalesTimingAsync(
+        DateOnly? start, DateOnly? end, int? locationId,
+        HttpContext context, ReportService reports) =>
+        reports.SalesTimingAsync(context.User, start, end, locationId, context.RequestAborted);
+
+    public static Task<OutstandingAccountsReport> OutstandingAccountsAsync(
+        bool? suppliers, bool? credits, string? search, int? page,
+        HttpContext context, ReportService reports) =>
+        reports.OutstandingAccountsAsync(context.User, suppliers ?? false, credits ?? false, search, Math.Max(1, page ?? 1), context.RequestAborted);
+
+    public static Task<StockStatement> StockStatementAsync(
+        int? productId, int? locationId, string? period, DateOnly? start, DateOnly? end, int? page, int? pageSize,
+        HttpContext context, StatementService statements) =>
+        statements.StockAsync(context.User, productId, locationId, period ?? "month", start, end, Math.Max(1, page ?? 1), Math.Clamp(pageSize ?? 50, 1, 100), context.RequestAborted);
 
     private static (DateOnly Start, DateOnly End) ResolveAnalyticsDates(DateOnly? start, DateOnly? end, IConfiguration configuration)
     {

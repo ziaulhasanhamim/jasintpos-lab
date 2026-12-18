@@ -14,6 +14,8 @@ public static class ItemEndpoints
         group.MapPost("/bulk-edit", BulkEditAsync);
         group.MapGet("/intelligence", IntelligenceAsync);
         group.MapGet("/valuation", ValuationAsync);
+        group.MapPost("/labels/generate-missing", GenerateMissingBarcodesAsync);
+        group.MapGet("/labels/pdf", BarcodeLabelsPdfAsync);
 
         return group;
     }
@@ -94,4 +96,45 @@ public static class ItemEndpoints
             sort,
             Math.Clamp(pageSize ?? 30, 1, 100),
             categoryId);
+
+    public sealed record GenerateBarcodesRequest(List<int> Ids);
+
+    public static async Task<IResult> GenerateMissingBarcodesAsync(
+        GenerateBarcodesRequest input,
+        HttpContext context,
+        BarcodeService barcodes)
+    {
+        await barcodes.GenerateMissingAsync(context.User, input.Ids ?? [], context.RequestAborted);
+        return Results.NoContent();
+    }
+
+    public static async Task<IResult> BarcodeLabelsPdfAsync(
+        string ids,
+        int? copies,
+        string? size,
+        HttpContext context,
+        BarcodeService barcodes)
+    {
+        var parsedIds = (ids ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(s => int.TryParse(s, out var id) ? id : 0)
+            .Where(id => id > 0)
+            .Distinct()
+            .ToArray();
+        if (parsedIds.Length == 0)
+        {
+            return Results.BadRequest(new InventoryApiError("Select at least one item to print labels."));
+        }
+
+        await barcodes.GenerateMissingAsync(context.User, parsedIds, context.RequestAborted);
+        var labels = await barcodes.LabelsAsync(context.User, parsedIds, context.RequestAborted);
+        if (labels.Count == 0)
+        {
+            return Results.BadRequest(new InventoryApiError("No printable barcodes found for the selected items."));
+        }
+
+        var pdf = InvoicePdfGenerator.GenerateBarcodeLabelsPdf(labels, copies ?? 1, size ?? "40x25");
+        context.Response.Headers.CacheControl = "no-store";
+        return Results.File(pdf, "application/pdf", $"Barcode_Labels_{size ?? "40x25"}.pdf");
+    }
 }
