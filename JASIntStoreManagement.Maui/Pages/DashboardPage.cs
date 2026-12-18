@@ -12,12 +12,26 @@ public sealed class DashboardPage(AuthUserResponse user, Action<string, string?>
     public override VisualNode Render()
     {
         var api = Services.GetRequiredService<PosApiClient>();
+        var realtime = Services.GetRequiredService<PosRealtimeClient>();
 
         var (data, setData) = UseState<DashboardData?>(null);
         var (loading, setLoading) = UseState(true);
         var (error, setError) = UseState<string?>(null);
         var (activeTab, setActiveTab) = UseState("sales");
         var (refreshTick, setRefreshTick) = UseState(0);
+
+        UseEffect(() =>
+        {
+            void RefreshOnEvent(PosSaleChangedEvent _) => setRefreshTick(refreshTick + 1);
+            void RefreshOnDrawer(PosCashDrawerUpdatedEvent _) => setRefreshTick(refreshTick + 1);
+            realtime.SaleChanged += RefreshOnEvent;
+            realtime.CashDrawerUpdated += RefreshOnDrawer;
+            return () =>
+            {
+                realtime.SaleChanged -= RefreshOnEvent;
+                realtime.CashDrawerUpdated -= RefreshOnDrawer;
+            };
+        }, refreshTick);
 
         UseEffect(() =>
         {
@@ -232,7 +246,7 @@ public sealed class DashboardPage(AuthUserResponse user, Action<string, string?>
                     {
                         "alerts" => RenderStockAlerts(d.StockAlerts, () => onNavigate("catalog", null)),
                         "deliveries" => RenderReceipts(d.Receipts, currency),
-                        _ => RenderRecentSales(d.RecentSales, currency, () => onNavigate("operations", "sales"))
+                        _ => RenderRecentSales(d.RecentSales, currency, () => onNavigate("reports", "sales"))
                     }
                 }.Spacing(12)
             )

@@ -1,3 +1,4 @@
+using JASIntStoreManagement.Maui.Components;
 using JASIntStoreManagement.Maui.Helpers;
 using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
@@ -7,29 +8,47 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
+public sealed record NavItem(string Key, string Label, string Icon, string Group);
+
 public sealed class AppRootPage : HookComponent
 {
     public override VisualNode Render()
     {
         var api = Services.GetRequiredService<PosApiClient>();
+        var realtime = Services.GetRequiredService<PosRealtimeClient>();
 
         var (user, setUser) = UseState<AuthUserResponse?>(null);
         var (checkingSession, setCheckingSession) = UseState(true);
         var (activeNav, setActiveNav) = UseState("overview");
-        var (operationsSection, setOperationsSection) = UseState("drawer");
+        var (subSection, setSubSection) = UseState<string?>(null);
+        var (sidebarCollapsed, setSidebarCollapsed) = UseState(false);
+        var (showMoreSheet, setShowMoreSheet) = UseState(false);
+        var (liveState, setLiveState) = UseState(realtime.State);
+        var (themeTick, setThemeTick) = UseState(0);
         var (isCompact, setIsCompact) = UseState(DeviceInfo.Idiom == DeviceIdiom.Phone);
 
         UseEffect(() =>
         {
             var cts = new CancellationTokenSource();
-            void HandleSessionExpired() => setUser(null);
-            api.SessionExpired += HandleSessionExpired;
+            void HandleSessionExpired()
+            {
+                _ = realtime.DisconnectAsync();
+                setUser(null);
+            }
+            void HandleThemeChanged() => setThemeTick(themeTick + 1);
+            void HandleLiveState(RealtimeConnectionState st) => setLiveState(st);
 
-            _ = RestoreSessionAsync(api, setUser, setCheckingSession, cts.Token);
+            api.SessionExpired += HandleSessionExpired;
+            PosColors.ThemeChanged += HandleThemeChanged;
+            realtime.StateChanged += HandleLiveState;
+
+            _ = RestoreSessionAsync(api, realtime, setUser, setCheckingSession, cts.Token);
 
             return () =>
             {
                 api.SessionExpired -= HandleSessionExpired;
+                PosColors.ThemeChanged -= HandleThemeChanged;
+                realtime.StateChanged -= HandleLiveState;
                 cts.Cancel();
             };
         }, 0);
@@ -45,6 +64,7 @@ public sealed class AppRootPage : HookComponent
             {
                 setActiveNav(signedIn.HasPolicy(PosPolicies.MakeSales) ? "pos" : "overview");
                 setUser(signedIn);
+                _ = realtime.ConnectAsync();
             });
         }
         else
@@ -52,246 +72,327 @@ public sealed class AppRootPage : HookComponent
             body = RenderShell(
                 user,
                 activeNav,
-                operationsSection,
+                subSection,
+                sidebarCollapsed,
+                showMoreSheet,
+                liveState,
                 isCompact,
-                setActiveNav,
-                (nav, sub) => NavigateTo(nav, sub, setActiveNav, setOperationsSection),
+                () => setSidebarCollapsed(!sidebarCollapsed),
+                setShowMoreSheet,
+                (nav, sub) => NavigateTo(nav, sub, setActiveNav, setSubSection, setShowMoreSheet),
                 setUser);
         }
 
-        return ContentPage(body)
-            .BackgroundColor(PosColors.Background)
-            .OnSizeChanged((sender, _) =>
-            {
-                if (sender is MauiControls.VisualElement element && element.Width > 0)
-                {
-                    var nextCompact = element.Width < 820;
-                    if (nextCompact != isCompact)
-                    {
-                        setIsCompact(nextCompact);
-                    }
-                }
-            });
-    }
-
-    private static async Task RestoreSessionAsync(
-        PosApiClient api,
-        Action<AuthUserResponse?> setUser,
-        Action<bool> setCheckingSession,
-        CancellationToken ct)
-    {
-        var me = await api.TryGetMeAsync(ct);
-        if (!ct.IsCancellationRequested)
+        return ContentPage(
+            body
+        )
+        .OnSizeChanged((sender, _) =>
         {
-            setUser(me);
-            setCheckingSession(false);
-        }
+            if (sender is Microsoft.Maui.Controls.VisualElement element && element.Width > 0)
+            {
+                var nextCompact = element.Width < 820;
+                if (nextCompact != isCompact)
+                {
+                    setIsCompact(nextCompact);
+                }
+            }
+        })
+        .BackgroundColor(PosColors.Background);
     }
 
     private static void NavigateTo(
         string nav,
-        string? subSection,
+        string? sub,
         Action<string> setActiveNav,
-        Action<string> setOperationsSection)
+        Action<string?> setSubSection,
+        Action<bool> setShowMore)
     {
-        if (subSection is not null)
-        {
-            setOperationsSection(subSection);
-        }
+        setSubSection(sub);
         setActiveNav(nav);
+        setShowMore(false);
+    }
+
+    private static async Task RestoreSessionAsync(
+        PosApiClient api,
+        PosRealtimeClient realtime,
+        Action<AuthUserResponse?> setUser,
+        Action<bool> setCheckingSession,
+        CancellationToken ct)
+    {
+        try
+        {
+            var current = await api.TryGetMeAsync(ct);
+            setUser(current);
+            if (current is not null)
+            {
+                _ = realtime.ConnectAsync(ct);
+            }
+        }
+        finally
+        {
+            setCheckingSession(false);
+        }
     }
 
     private static VisualNode RenderConnectingState() =>
-        new MauiReactor.VStack
-        {
-            new MauiReactor.Image("jas_mark.svg")
-                .HeightRequest(56)
-                .WidthRequest(56)
-                .Aspect(Aspect.AspectFit)
-                .HCenter(),
-            new MauiReactor.ActivityIndicator().IsRunning(true).HCenter(),
-            new MauiReactor.Label("Connecting to JAS Store…")
-                .FontSize(14)
-                .TextColor(PosColors.TextSecondary)
-                .HCenter()
-        }
-        .Spacing(14)
-        .VCenter()
-        .HCenter();
+        Grid("*", "*",
+            VStack(
+                PosUi.Pill("JAS POS", PosColors.PrimarySoft, PosColors.Primary, PosColors.PrimaryBorder, 13).HCenter(),
+                ActivityIndicator().IsRunning(true).HeightRequest(32).WidthRequest(32).HCenter(),
+                Label("Connecting to store server…").FontSize(14).TextColor(PosColors.TextSecondary).HCenter()
+            )
+            .Spacing(14)
+            .HCenter()
+            .VCenter()
+        );
 
     private static VisualNode RenderShell(
-        AuthUserResponse currentUser,
+        AuthUserResponse user,
         string activeNav,
-        string operationsSection,
+        string? subSection,
+        bool sidebarCollapsed,
+        bool showMoreSheet,
+        RealtimeConnectionState liveState,
         bool isCompact,
-        Action<string> setActiveNav,
+        Action onToggleSidebar,
+        Action<bool> setShowMore,
         Action<string, string?> onNavigate,
         Action<AuthUserResponse?> setUser)
     {
-        var navItems = new List<(string Key, string Icon, string Label, string ShortLabel)>
-        {
-            ("overview", "◫", "Overview", "Home")
-        };
-        if (currentUser.HasPolicy(PosPolicies.MakeSales))
-        {
-            navItems.Add(("pos", "▤", "POS", "POS"));
-        }
-        if (currentUser.HasPolicy(PosPolicies.ManageInventory))
-        {
-            navItems.Add(("receiving", "⇣", "Receiving", "Recv"));
-        }
-        navItems.Add(("catalog", "◧", "Catalog", "Items"));
-        navItems.Add(("operations", "◈", "Operations", "Ops"));
-        navItems.Add(("account", "◎", "Account", "Me"));
+        var navItems = BuildNavItems(user);
+        var effectiveNav = navItems.Any(i => i.Key == activeNav) ? activeNav : navItems[0].Key;
 
-        VisualNode activePage = activeNav switch
+        VisualNode pageContent = effectiveNav switch
         {
-            "pos" => new PosPage(currentUser, isCompact),
-            "receiving" => new ReceivingPage(currentUser, isCompact),
-            "catalog" => new CatalogPage(currentUser, isCompact),
-            "operations" => new OperationsPage(currentUser, operationsSection, isCompact),
-            "account" => new AccountPage(currentUser, () => setUser(null), refreshed => setUser(refreshed), isCompact),
-            _ => new DashboardPage(currentUser, onNavigate, isCompact)
+            "overview" => new DashboardPage(user, onNavigate, isCompact),
+            "pos" => new PosPage(user, isCompact),
+            "catalog" => new CatalogPage(user, isCompact),
+            "receiving" => new ReceivingPage(user, isCompact),
+            "stockops" => new StockOperationsPage(user, isCompact),
+            "finance" => new FinancePage(user, subSection ?? "drawer", isCompact),
+            "parties" => new PartiesPage(user, isCompact),
+            "reports" => new ReportsPage(user, subSection ?? "sales", isCompact),
+            "admin" => new AdminPage(user, subSection ?? "servicing", isCompact),
+            _ => new AccountPage(user, () => setUser(null), refreshed => setUser(refreshed), isCompact)
         };
 
         if (isCompact)
         {
-            return new MauiReactor.Grid
+            var bottomNavItems = new[]
             {
-                new MauiReactor.ContentView(activePage)
-                    .BackgroundColor(PosColors.Background)
-                    .GridRow(0),
+                ("overview", "Home", "⌂"),
+                ("pos", "POS", "⚡"),
+                ("catalog", "Stock", "◫"),
+                ("finance", "Finance", "৳"),
+                ("more", "More", "☰")
+            };
 
-                new MauiReactor.Border(
-                    new MauiReactor.Grid(
-                        navItems.Select((item, idx) =>
-                        {
-                            var selected = activeNav == item.Key;
-                            return new MauiReactor.VStack
+            return Grid("*", "*",
+                Grid("*,Auto", "*",
+                    pageContent.GridRow(0),
+
+                    Border(
+                        Grid("Auto", "*,*,*,*,*",
+                            bottomNavItems.Select((item, idx) =>
                             {
-                                new MauiReactor.Label(item.Icon)
-                                    .FontSize(17)
-                                    .TextColor(selected ? PosColors.Primary : PosColors.TextMuted)
-                                    .HCenter(),
-                                new MauiReactor.Label(item.ShortLabel)
-                                    .FontSize(10)
-                                    .FontAttributes(selected ? FontAttributes.Bold : FontAttributes.None)
-                                    .TextColor(selected ? PosColors.Primary : PosColors.TextMuted)
-                                    .MaxLines(1)
-                                    .LineBreakMode(LineBreakMode.TailTruncation)
-                                    .HCenter()
-                            }
-                            .Spacing(2)
-                            .Padding(2, 6)
-                            .OnClickableTap(() => setActiveNav(item.Key))
-                            .GridColumn(idx);
-                        }).ToArray()
-                    ).Rows("Auto").Columns(string.Join(",", navItems.Select(_ => "*")))
-                )
-                .BackgroundColor(PosColors.Surface)
-                .Stroke(PosColors.Border)
-                .StrokeThickness(1)
-                .Padding(4, 4)
-                .GridRow(1)
-            }.Rows("*,Auto").Columns("*");
+                                var isMore = item.Item1 == "more";
+                                var active = isMore ? showMoreSheet : effectiveNav == item.Item1;
+                                return VStack(
+                                    Label(item.Item3)
+                                        .FontSize(17)
+                                        .TextColor(active ? PosColors.Primary : PosColors.TextMuted)
+                                        .HCenter(),
+                                    Label(item.Item2)
+                                        .FontSize(11)
+                                        .FontAttributes(active ? FontAttributes.Bold : FontAttributes.None)
+                                        .TextColor(active ? PosColors.Primary : PosColors.TextMuted)
+                                        .HCenter()
+                                )
+                                .Spacing(2)
+                                .Padding(4, 8)
+                                .OnClickableTap(() =>
+                                {
+                                    if (isMore) setShowMore(!showMoreSheet);
+                                    else onNavigate(item.Item1, null);
+                                })
+                                .GridColumn(idx);
+                            }).ToArray()
+                        )
+                    )
+                    .BackgroundColor(PosColors.Surface)
+                    .Stroke(PosColors.Border)
+                    .StrokeThickness(1)
+                    .GridRow(1)
+                ),
+
+                showMoreSheet
+                    ? PosUi.ModalOverlay(
+                        RenderMoreLauncher(navItems, effectiveNav, liveState, onNavigate),
+                        () => setShowMore(false),
+                        "Store Modules",
+                        true)
+                    : BoxView().WidthRequest(0)
+            );
         }
 
-        return new MauiReactor.Grid
+        // Desktop Enterprise Grouped Sidebar (collapsible)
+        var sideWidth = sidebarCollapsed ? 74 : 238;
+        var groupedStack = new MauiReactor.VStack().Spacing(4);
+        string? lastGroup = null;
+        foreach (var item in navItems)
         {
-            new MauiReactor.Border(
+            if (!sidebarCollapsed && item.Group != lastGroup)
+            {
+                groupedStack.Add(Label(item.Group.ToUpperInvariant())
+                    .FontSize(10)
+                    .FontAttributes(FontAttributes.Bold)
+                    .TextColor(Color.FromArgb("#64748B"))
+                    .Margin(10, 10, 0, 2));
+                lastGroup = item.Group;
+            }
+            var cap = item;
+            var active = cap.Key == effectiveNav;
+            groupedStack.Add(
+                Border(
+                    HStack(
+                        Label(cap.Icon)
+                            .FontSize(16)
+                            .TextColor(active ? Colors.White : Color.FromArgb("#94A3B8"))
+                            .VCenter()
+                            .MinimumWidthRequest(22),
+                        !sidebarCollapsed
+                            ? Label(cap.Label)
+                                .FontSize(13)
+                                .FontAttributes(active ? FontAttributes.Bold : FontAttributes.None)
+                                .TextColor(active ? Colors.White : Color.FromArgb("#CBD5E1"))
+                                .VCenter()
+                            : (VisualNode)BoxView().WidthRequest(0)
+                    ).Spacing(10)
+                )
+                .StrokeShape(new RoundRectangle().CornerRadius(10))
+                .BackgroundColor(active ? PosColors.Primary : Colors.Transparent)
+                .Padding(12, 10)
+                .OnClickableTap(() => onNavigate(cap.Key, null))
+            );
+        }
+
+        var sidebar = Border(
+            Grid("Auto,*,Auto", "*",
+                Grid("Auto", "*,Auto",
+                    !sidebarCollapsed
+                        ? VStack(
+                            Label(string.IsNullOrWhiteSpace(user.StoreName) ? "JAS POS" : user.StoreName)
+                                .FontSize(15)
+                                .FontAttributes(FontAttributes.Bold)
+                                .TextColor(Colors.White)
+                                .LineBreakMode(LineBreakMode.TailTruncation),
+                            Label($"{user.Username} · {user.Roles.FirstOrDefault() ?? "Staff"}")
+                                .FontSize(11)
+                                .TextColor(Color.FromArgb("#94A3B8"))
+                          ).Spacing(2).GridColumn(0)
+                        : (VisualNode)Label("JAS").FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(Colors.White).VCenter().GridColumn(0),
+                    Border(
+                        Label(sidebarCollapsed ? "›" : "‹")
+                            .FontSize(15).FontAttributes(FontAttributes.Bold).TextColor(Color.FromArgb("#CBD5E1")).HCenter().VCenter()
+                    )
+                    .StrokeShape(new RoundRectangle().CornerRadius(8))
+                    .BackgroundColor(PosColors.DarkNavActive)
+                    .HeightRequest(28).WidthRequest(28)
+                    .OnClickableTap(onToggleSidebar)
+                    .GridColumn(1)
+                ).Margin(14, 18, 12, 10).GridRow(0),
+
+                ScrollView(groupedStack.Margin(10, 4)).GridRow(1),
+
+                VStack(
+                    PosUi.Pill(
+                        liveState == RealtimeConnectionState.Connected
+                            ? (sidebarCollapsed ? "●" : "● Live Sync")
+                            : (sidebarCollapsed ? "○" : $"○ {liveState}"),
+                        liveState == RealtimeConnectionState.Connected ? Color.FromArgb("#064E3B") : PosColors.DarkNavActive,
+                        liveState == RealtimeConnectionState.Connected ? Color.FromArgb("#6EE7B7") : Color.FromArgb("#94A3B8"))
+                ).Margin(12, 8, 12, 14).GridRow(2)
+            )
+        )
+        .BackgroundColor(PosColors.DarkNav);
+
+        return Grid("*", $"{sideWidth},*",
+            sidebar.GridColumn(0),
+            pageContent.GridColumn(1)
+        );
+    }
+
+    private static VisualNode RenderMoreLauncher(
+        IReadOnlyList<NavItem> items,
+        string activeNav,
+        RealtimeConnectionState liveState,
+        Action<string, string?> onNavigate)
+    {
+        var stack = new MauiReactor.VStack
+        {
+            PosUi.Pill(
+                liveState == RealtimeConnectionState.Connected ? "● Live SignalR Connected" : $"○ SignalR: {liveState}",
+                liveState == RealtimeConnectionState.Connected ? PosColors.SuccessSoft : PosColors.WarningSoft,
+                liveState == RealtimeConnectionState.Connected ? PosColors.SuccessText : PosColors.WarningText)
+        }.Spacing(8);
+
+        foreach (var item in items)
+        {
+            var cap = item;
+            var active = cap.Key == activeNav;
+            stack.Add(PosUi.ClickableCard(
                 new MauiReactor.Grid
                 {
                     new MauiReactor.HStack
                     {
-                        new MauiReactor.Border(
-                            new MauiReactor.Image("jas_mark.svg")
-                                .HeightRequest(22)
-                                .WidthRequest(22)
-                                .Aspect(Aspect.AspectFit)
-                        )
-                        .StrokeShape(new RoundRectangle().CornerRadius(8))
-                        .BackgroundColor(Colors.White)
-                        .Padding(6),
+                        new MauiReactor.Label(cap.Icon).FontSize(17).TextColor(active ? PosColors.Primary : PosColors.TextSecondary).VCenter(),
+                        new MauiReactor.Label(cap.Label).FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary).VCenter()
+                    }.Spacing(10).GridColumn(0),
+                    PosUi.Pill(cap.Group, PosColors.SurfaceMuted, PosColors.TextMuted).GridColumn(1)
+                }.Rows("Auto").Columns("*,Auto"),
+                () => onNavigate(cap.Key, null),
+                padding: new Thickness(12),
+                background: active ? PosColors.PrimarySoft : PosColors.Surface));
+        }
+        return stack;
+    }
 
-                        new MauiReactor.VStack
-                        {
-                            new MauiReactor.Label(currentUser.StoreName)
-                                .FontSize(14)
-                                .FontAttributes(FontAttributes.Bold)
-                                .TextColor(Colors.White),
-                            new MauiReactor.Label(currentUser.StoreSubtitle)
-                                .FontSize(11)
-                                .TextColor(PosColors.TextMuted)
-                        }.Spacing(1).VCenter()
-                    }.Spacing(10).GridRow(0).Margin(0, 4, 0, 20),
+    private static List<NavItem> BuildNavItems(AuthUserResponse user)
+    {
+        var list = new List<NavItem>
+        {
+            new("overview", "Dashboard", "⌂", "Operations")
+        };
 
-                    VStack(
-                        navItems.Select(item =>
-                        {
-                            var selected = activeNav == item.Key;
-                            return new MauiReactor.Border(
-                                new MauiReactor.HStack
-                                {
-                                    new MauiReactor.Label(item.Icon)
-                                        .FontSize(16)
-                                        .TextColor(selected ? Colors.White : PosColors.TextMuted)
-                                        .VCenter(),
-                                    new MauiReactor.Label(item.Label)
-                                        .FontSize(14)
-                                        .FontAttributes(selected ? FontAttributes.Bold : FontAttributes.None)
-                                        .TextColor(selected ? Colors.White : PosColors.TextMuted)
-                                        .VCenter()
-                                }.Spacing(12)
-                            )
-                            .StrokeShape(new RoundRectangle().CornerRadius(10))
-                            .BackgroundColor(selected ? PosColors.Primary : Colors.Transparent)
-                            .Padding(14, 11)
-                            .OnClickableTap(() => setActiveNav(item.Key));
-                        }).ToArray()
-                    ).Spacing(6).GridRow(1),
+        if (user.HasPolicy(PosPolicies.MakeSales))
+            list.Add(new("pos", "POS Register", "⚡", "Operations"));
 
-                    new MauiReactor.Border(
-                        new MauiReactor.HStack
-                        {
-                            new MauiReactor.Border(
-                                new MauiReactor.Label(currentUser.Username.Length > 0 ? currentUser.Username[..1].ToUpperInvariant() : "U")
-                                    .FontSize(13)
-                                    .FontAttributes(FontAttributes.Bold)
-                                    .TextColor(Colors.White)
-                                    .HCenter()
-                                    .VCenter()
-                            )
-                            .StrokeShape(new RoundRectangle().CornerRadius(999))
-                            .BackgroundColor(PosColors.Primary)
-                            .HeightRequest(32)
-                            .WidthRequest(32),
+        list.Add(new("catalog", "Catalog & Intel", "◫", "Inventory"));
 
-                            new MauiReactor.VStack
-                            {
-                                new MauiReactor.Label(currentUser.Username)
-                                    .FontSize(13)
-                                    .FontAttributes(FontAttributes.Bold)
-                                    .TextColor(Colors.White),
-                                new MauiReactor.Label(currentUser.Roles.FirstOrDefault() ?? "Staff")
-                                    .FontSize(11)
-                                    .TextColor(PosColors.TextMuted)
-                            }.Spacing(1).VCenter()
-                        }.Spacing(10)
-                    )
-                    .StrokeShape(new RoundRectangle().CornerRadius(10))
-                    .BackgroundColor(PosColors.DarkNavActive)
-                    .Padding(10)
-                    .OnClickableTap(() => setActiveNav("account"))
-                    .GridRow(2)
-                }.Rows("Auto,*,Auto").Columns("*")
-            )
-            .BackgroundColor(PosColors.DarkNav)
-            .Padding(14, 18)
-            .GridColumn(0),
+        if (user.HasPolicy(PosPolicies.ManageInventory))
+        {
+            list.Add(new("receiving", "Receiving", "↓", "Inventory"));
+            list.Add(new("stockops", "Stock Operations", "⇄", "Inventory"));
+        }
 
-            new MauiReactor.ContentView(activePage)
-                .BackgroundColor(PosColors.Background)
-                .GridColumn(1)
-        }.Rows("*").Columns("220,*");
+        if (user.HasPolicy(PosPolicies.ManageDrawer) || user.HasPolicy(PosPolicies.ManageCashTransfers)
+            || user.HasPolicy(PosPolicies.ViewFinancialReports) || user.HasPolicy(PosPolicies.RecordExpense)
+            || user.HasPolicy(PosPolicies.ManageDebtAndBanking) || user.HasPolicy(PosPolicies.ManagePayroll)
+            || user.HasPolicy(PosPolicies.ManagePaymentClearing))
+        {
+            list.Add(new("finance", "Finance & Drawer", "৳", "Finance"));
+        }
+
+        if (user.HasPolicy(PosPolicies.ManageParties) || user.HasPolicy(PosPolicies.MakeSales) || user.HasPolicy(PosPolicies.ManageInventory))
+            list.Add(new("parties", "Customers & Suppliers", "☺", "Finance"));
+
+        if (user.HasPolicy(PosPolicies.MakeSales) || user.HasPolicy(PosPolicies.ViewFinancialReports))
+            list.Add(new("reports", "Reports & Analytics", "≡", "Finance"));
+
+        if (user.HasPolicy(PosPolicies.ManageServicing) || user.HasPolicy(PosPolicies.ManageUsers))
+            list.Add(new("admin", "Servicing & Admin", "⚙", "Management"));
+
+        list.Add(new("account", "Account & Theme", "◔", "Management"));
+        return list;
     }
 }

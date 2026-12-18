@@ -190,7 +190,7 @@ app.MapGroup("/api/drafts").MapDraftEndpoints();
 app.MapGroup("/api/reports").MapReportEndpoints();
 app.MapGroup("/api/servicing").MapServicingEndpoints();
 app.MapGroup("/api/admin").MapAdminEndpoints();
-app.MapHub<PosHub>("/hubs/pos").RequireAuthorization();
+app.MapHub<PosHub>("/hubs/pos").RequireAuthorization().DisableAntiforgery();
 // Public CSS, JavaScript and Auto's WebAssembly downloads don't need cookie validation.
 app.MapStaticAssets().ShortCircuit();
 app.MapRazorComponents<App>()

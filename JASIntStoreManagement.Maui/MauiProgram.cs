@@ -22,6 +22,8 @@ public static class MauiProgram
             });
 
         builder.Services.AddSingleton<PosApiClient>();
+        builder.Services.AddSingleton<PosRealtimeClient>();
+        builder.Services.AddSingleton<ReceiptPrintService>();
 
 #if MACCATALYST
         Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping("HandCursor", (handler, _) =>
@@ -41,6 +43,11 @@ public static class MauiProgram
                 });
                 nativeView.AddGestureRecognizer(hover);
             }
+        });
+#elif WINDOWS
+        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping("HandCursor", (handler, _) =>
+        {
+            CursorHelper.ApplyWindowsHandCursor(handler.PlatformView);
         });
 #endif
 

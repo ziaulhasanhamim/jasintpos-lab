@@ -12,10 +12,12 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
     public override VisualNode Render()
     {
         var api = Services.GetRequiredService<PosApiClient>();
+        var realtime = Services.GetRequiredService<PosRealtimeClient>();
         var currency = user.CurrencyCode;
         var canManage = user.HasPolicy(PosPolicies.ManageInventory);
         var canAdjust = user.HasPolicy(PosPolicies.ManageStockAdjustment);
 
+        var (catalogTab, setCatalogTab) = UseState("products");
         var (items, setItems) = UseState<IReadOnlyList<ItemRow>>([]);
         var (totalCount, setTotalCount) = UseState(0);
         var (locations, setLocations) = UseState<IReadOnlyList<Lookup>>([]);
@@ -79,6 +81,45 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
         var (newSupplierLabel, setNewSupplierLabel) = UseState("");
         var (saving, setSaving) = UseState(false);
 
+        // Categories, Bulk Edit, Intelligence & Valuation state
+        var (newCategoryName, setNewCategoryName) = UseState("");
+        var (selectedIds, setSelectedIds) = UseState<HashSet<int>>([]);
+        var (bulkCatId, setBulkCatId) = UseState<int?>(null);
+        var (bulkSupId, setBulkSupId) = UseState<int?>(null);
+        var (intelData, setIntelData) = UseState<StockIntelligenceReportData?>(null);
+        var (valData, setValData) = UseState<InventoryValueReport?>(null);
+        var (extraLoading, setExtraLoading) = UseState(false);
+
+        UseEffect(() =>
+        {
+            void RefreshOnCat(PosCatalogChangedEvent _) => setReloadTick(reloadTick + 1);
+            void RefreshOnStock(PosStockUpdatedEvent _) => setReloadTick(reloadTick + 1);
+            realtime.CatalogChanged += RefreshOnCat;
+            realtime.StockUpdated += RefreshOnStock;
+            return () =>
+            {
+                realtime.CatalogChanged -= RefreshOnCat;
+                realtime.StockUpdated -= RefreshOnStock;
+            };
+        }, reloadTick);
+
+        UseEffect(() =>
+        {
+            if (catalogTab == "intelligence")
+            {
+                var cts = new CancellationTokenSource();
+                _ = LoadIntelligenceAsync(api, selectedLocationId, setIntelData, setExtraLoading, setError, cts.Token);
+                return () => cts.Cancel();
+            }
+            if (catalogTab == "valuation")
+            {
+                var cts = new CancellationTokenSource();
+                _ = LoadValuationAsync(api, selectedLocationId, selectedSupplierId, selectedCategoryId, search, page, setValData, setExtraLoading, setError, cts.Token);
+                return () => cts.Cancel();
+            }
+            return () => { };
+        }, catalogTab, selectedLocationId, selectedSupplierId, selectedCategoryId, search, page, reloadTick);
+
         UseEffect(() =>
         {
             var cts = new CancellationTokenSource();
@@ -136,7 +177,16 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
             Label($"{totalCount} {(totalCount == 1 ? "product" : "products")} · {selectedLocName} · sorted by {SortLabel(sortBy)}")
                 .FontSize(12)
                 .TextColor(PosColors.TextSecondary)
-                .LineBreakMode(LineBreakMode.TailTruncation)
+                .LineBreakMode(LineBreakMode.TailTruncation),
+            ScrollView(
+                HStack(
+                    PosUi.ChipButton("Products", catalogTab == "products", () => setCatalogTab("products")),
+                    PosUi.ChipButton("Categories", catalogTab == "categories", () => setCatalogTab("categories")),
+                    canManage ? PosUi.ChipButton($"Bulk Edit ({selectedIds.Count})", catalogTab == "bulk", () => setCatalogTab("bulk")) : BoxView().WidthRequest(0),
+                    PosUi.ChipButton("Stock Intelligence", catalogTab == "intelligence", () => setCatalogTab("intelligence")),
+                    PosUi.ChipButton("Valuation", catalogTab == "valuation", () => setCatalogTab("valuation"))
+                ).Spacing(6).Padding(0, 4)
+            ).Orientation(ScrollOrientation.Horizontal)
         );
         var headerActions = HStack(
             PosUi.SecondaryButton("Refresh", () => setReloadTick(reloadTick + 1), !loading),
@@ -270,19 +320,38 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
                 ).Orientation(ScrollOrientation.Horizontal).GridRow(4).Margin(padH, 0, padH, 8),
 
                 ScrollView(
-                    loading && items.Count == 0
-                        ? PosUi.LoadingBox("Loading catalog items…")
-                        : items.Count == 0
-                            ? PosUi.EmptyCard("No matching items", "Try clearing filters or selecting All Locations.")
-                            : VStack(
-                                items.Select(item => RenderItemRow(item, currency, isCompact, () =>
-                                    _ = OpenDetailAsync(
-                                        api, item, selectedLocationId, locations, adjustLocationId,
-                                        setDetailPreview, setDetail, setDetailMode, setDetailLoading, setDetailModalOpen,
-                                        setEditName, setEditBarcode, setEditPrice, setEditCost, setEditReorder, setEditDescription,
-                                        setEditCategoryId, setEditSupplierId, setEditSupplierLabel,
-                                        setAdjustLocationId, setAdjustQtyText, setAdjustNotes, setError))).ToArray()
-                              ).Spacing(8).Padding(0, 0, 0, 12)
+                    catalogTab switch
+                    {
+                        "categories" => RenderCategoriesTab(categories, newCategoryName, canManage, setNewCategoryName,
+                            () => _ = CreateCategoryAsync(api, newCategoryName, setNewCategoryName, setCategories, setError, setNotice)),
+                        "bulk" => RenderBulkEditTab(items, selectedIds, categories, suppliers, bulkCatId, bulkSupId,
+                            id =>
+                            {
+                                var next = new HashSet<int>(selectedIds);
+                                if (!next.Add(id)) next.Remove(id);
+                                setSelectedIds(next);
+                            },
+                            () => setSelectedIds(items.Select(i => i.Id).ToHashSet()),
+                            () => setSelectedIds([]),
+                            setBulkCatId, setBulkSupId,
+                            () => _ = ApplyBulkEditAsync(api, selectedIds, bulkCatId, bulkSupId, setSelectedIds, setReloadTick, reloadTick, setError, setNotice)),
+                        "intelligence" => RenderIntelligenceTab(intelData, extraLoading, currency,
+                            () => _ = LoadIntelligenceAsync(api, selectedLocationId, setIntelData, setExtraLoading, setError, CancellationToken.None, true)),
+                        "valuation" => RenderValuationTab(valData, extraLoading, currency),
+                        _ => loading && items.Count == 0
+                            ? PosUi.LoadingBox("Loading catalog items…")
+                            : items.Count == 0
+                                ? PosUi.EmptyCard("No matching items", "Try clearing filters or selecting All Locations.")
+                                : VStack(
+                                    items.Select(item => RenderItemRow(item, currency, isCompact, () =>
+                                        _ = OpenDetailAsync(
+                                            api, item, selectedLocationId, locations, adjustLocationId,
+                                            setDetailPreview, setDetail, setDetailMode, setDetailLoading, setDetailModalOpen,
+                                            setEditName, setEditBarcode, setEditPrice, setEditCost, setEditReorder, setEditDescription,
+                                            setEditCategoryId, setEditSupplierId, setEditSupplierLabel,
+                                            setAdjustLocationId, setAdjustQtyText, setAdjustNotes, setError))).ToArray()
+                                  ).Spacing(8).Padding(0, 0, 0, 12)
+                    }
                 ).GridRow(5).Margin(padH, 0, padH, 0),
 
                 PosUi.PaginationBar(
@@ -771,6 +840,212 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
         setStockFilter("all");
         setSortBy("name");
         setPage(1);
+    }
+
+    private static VisualNode RenderCategoriesTab(
+        IReadOnlyList<Lookup> categories,
+        string newName,
+        bool canManage,
+        Action<string> setNewName,
+        Action onCreate)
+    {
+        var stack = new MauiReactor.VStack().Spacing(10);
+        if (canManage)
+        {
+            stack.Add(PosUi.Card(new MauiReactor.VStack
+            {
+                PosUi.InputField("New Category Name", newName, setNewName, "e.g. Cables & Adapters"),
+                PosUi.PrimaryButton("+ Add Category", onCreate)
+            }.Spacing(10)));
+        }
+        foreach (var cat in categories)
+        {
+            stack.Add(PosUi.Card(new MauiReactor.Grid
+            {
+                new MauiReactor.Label(cat.Name).FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary).GridColumn(0),
+                PosUi.Pill($"ID #{cat.Id}", PosColors.SurfaceMuted, PosColors.TextSecondary).GridColumn(1)
+            }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(12)));
+        }
+        return stack;
+    }
+
+    private static VisualNode RenderBulkEditTab(
+        IReadOnlyList<ItemRow> items,
+        HashSet<int> selectedIds,
+        IReadOnlyList<Lookup> categories,
+        IReadOnlyList<Lookup> suppliers,
+        int? targetCatId,
+        int? targetSupId,
+        Action<int> onToggle,
+        Action onSelectAll,
+        Action onClearAll,
+        Action<int?> setTargetCatId,
+        Action<int?> setTargetSupId,
+        Action onApply)
+    {
+        var stack = new MauiReactor.VStack().Spacing(10);
+        var catChips = new MauiReactor.HStack { PosUi.ChipButton("No Change", targetCatId is null, () => setTargetCatId(null)) }.Spacing(6);
+        foreach (var c in categories.Take(12))
+        {
+            var cap = c;
+            catChips.Add(PosUi.ChipButton(cap.Name, targetCatId == cap.Id, () => setTargetCatId(cap.Id)));
+        }
+        var supChips = new MauiReactor.HStack { PosUi.ChipButton("No Change", targetSupId is null, () => setTargetSupId(null)) }.Spacing(6);
+        foreach (var s in suppliers.Take(12))
+        {
+            var cap = s;
+            supChips.Add(PosUi.ChipButton(cap.Name, targetSupId == cap.Id, () => setTargetSupId(cap.Id)));
+        }
+
+        stack.Add(PosUi.Card(new MauiReactor.VStack
+        {
+            new MauiReactor.Label($"Bulk Edit ({selectedIds.Count} selected from current page)").FontSize(15).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+            new MauiReactor.HStack
+            {
+                PosUi.SecondaryButton("Select Page", onSelectAll),
+                PosUi.SecondaryButton("Clear", onClearAll),
+                PosUi.PrimaryButton("Apply Bulk Update", onApply, selectedIds.Count > 0 && (targetCatId.HasValue || targetSupId.HasValue))
+            }.Spacing(8),
+            new MauiReactor.Label("Target Category:").FontSize(12).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextSecondary),
+            new MauiReactor.ScrollView(catChips).Orientation(ScrollOrientation.Horizontal),
+            new MauiReactor.Label("Target Supplier:").FontSize(12).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextSecondary),
+            new MauiReactor.ScrollView(supChips).Orientation(ScrollOrientation.Horizontal)
+        }.Spacing(8)));
+
+        foreach (var item in items)
+        {
+            var cap = item;
+            var sel = selectedIds.Contains(cap.Id);
+            stack.Add(PosUi.ClickableCard(new MauiReactor.Grid
+            {
+                new MauiReactor.VStack
+                {
+                    new MauiReactor.Label(cap.Name).FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                    new MauiReactor.Label($"{cap.Category ?? "Uncategorized"} · {cap.Supplier}").FontSize(11).TextColor(PosColors.TextMuted)
+                }.GridColumn(0),
+                PosUi.Pill(sel ? "Selected" : "Tap to select", sel ? PosColors.Primary : PosColors.SurfaceMuted, sel ? Colors.White : PosColors.TextSecondary).GridColumn(1)
+            }.Rows("Auto").Columns("*,Auto"), () => onToggle(cap.Id), padding: new Thickness(10),
+            background: sel ? PosColors.PrimarySoft : PosColors.Surface));
+        }
+        return stack;
+    }
+
+    private static VisualNode RenderIntelligenceTab(StockIntelligenceReportData? data, bool loading, string currency, Action onRefresh)
+    {
+        if (loading && data is null) return PosUi.LoadingBox("Analyzing stock velocity & reorder needs…");
+        if (data is null) return PosUi.EmptyCard("No intelligence data", "Tap refresh to compute reorder insights.");
+
+        var stack = new MauiReactor.VStack
+        {
+            PosUi.Card(new MauiReactor.Grid
+            {
+                new MauiReactor.VStack
+                {
+                    new MauiReactor.Label($"Investment: {PosFormat.Money(data.TotalInventoryInvestment, currency)}").FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                    new MauiReactor.Label($"Urgent Reorders: {data.UrgentReorderSkuCount} SKUs ({PosFormat.Money(data.UrgentReorderValue, currency)}) · Dead Stock: {data.DeadStockSkuCount} SKUs")
+                        .FontSize(12).TextColor(PosColors.TextSecondary)
+                }.GridColumn(0),
+                PosUi.SecondaryButton("Recalculate", onRefresh).GridColumn(1)
+            }.Rows("Auto").Columns("*,Auto"))
+        }.Spacing(8);
+
+        foreach (var row in data.Items.Take(50))
+        {
+            var urgentColor = row.ReorderUrgency is StockReorderUrgency.Critical or StockReorderUrgency.Liquidate
+                ? PosColors.DangerSoft
+                : (row.ReorderUrgency == StockReorderUrgency.OrderSoon ? PosColors.WarningSoft : PosColors.SuccessSoft);
+            var urgentText = row.ReorderUrgency is StockReorderUrgency.Critical or StockReorderUrgency.Liquidate
+                ? PosColors.DangerText
+                : (row.ReorderUrgency == StockReorderUrgency.OrderSoon ? PosColors.WarningText : PosColors.SuccessText);
+
+            stack.Add(PosUi.Card(new MauiReactor.Grid
+            {
+                new MauiReactor.VStack
+                {
+                    new MauiReactor.Label(row.ProductName).FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                    new MauiReactor.Label($"{row.SupplierName} · Stock: {row.CurrentStock:0.##} · 30d Sold: {row.UnitsSoldLast30Days:0.##} · Rec Order: {row.RecommendedOrderQty:0.##}")
+                        .FontSize(12).TextColor(PosColors.TextSecondary)
+                }.GridColumn(0),
+                PosUi.Pill($"{row.ReorderUrgency}", urgentColor, urgentText).GridColumn(1)
+            }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(12)));
+        }
+        return stack;
+    }
+
+    private static VisualNode RenderValuationTab(InventoryValueReport? report, bool loading, string currency)
+    {
+        if (loading && report is null) return PosUi.LoadingBox("Calculating stock valuation…");
+        if (report is null) return PosUi.EmptyCard("No valuation report", "Try refreshing.");
+
+        var stack = new MauiReactor.VStack
+        {
+            PosUi.KpiCard("Total Stock Value", PosFormat.Money(report.TotalValue, currency), $"{report.Count} active SKUs valued at cost", "Valuation", PosColors.Primary, PosColors.PrimarySoft)
+        }.Spacing(8);
+
+        foreach (var r in report.Rows)
+        {
+            stack.Add(PosUi.Card(new MauiReactor.Grid
+            {
+                new MauiReactor.VStack
+                {
+                    new MauiReactor.Label(r.Name).FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                    new MauiReactor.Label($"{r.Supplier} · {r.Quantity:0.##} {r.Unit} @ {PosFormat.Money(r.UnitCost, currency)}").FontSize(11).TextColor(PosColors.TextMuted)
+                }.GridColumn(0),
+                new MauiReactor.Label(PosFormat.Money(r.Value, currency)).FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.Primary).VCenter().GridColumn(1)
+            }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(10)));
+        }
+        return stack;
+    }
+
+    private static async Task CreateCategoryAsync(PosApiClient api, string name, Action<string> setName, Action<IReadOnlyList<Lookup>> setCategories, Action<string?> setError, Action<string?> setNotice)
+    {
+        if (string.IsNullOrWhiteSpace(name)) { setError("Enter a category name."); return; }
+        try
+        {
+            await api.SaveCategoryAsync(new CategoryInput(name.Trim()));
+            setCategories(await api.GetCategoriesAsync());
+            setName("");
+            setNotice($"Category '{name.Trim()}' saved.");
+        }
+        catch (Exception ex) { setError(ex.Message); }
+    }
+
+    private static async Task ApplyBulkEditAsync(
+        PosApiClient api, HashSet<int> selectedIds, int? catId, int? supId,
+        Action<HashSet<int>> setSelectedIds, Action<int> setReloadTick, int tick,
+        Action<string?> setError, Action<string?> setNotice)
+    {
+        try
+        {
+            var res = await api.BulkEditProductsAsync(new BulkEditInput
+            {
+                ProductIds = selectedIds.ToList(),
+                TargetCategoryId = catId,
+                TargetSupplierId = supId
+            });
+            setSelectedIds([]);
+            setReloadTick(tick + 1);
+            setNotice($"Updated {res.Updated} products.");
+        }
+        catch (Exception ex) { setError(ex.Message); }
+    }
+
+    private static async Task LoadIntelligenceAsync(PosApiClient api, int? locationId, Action<StockIntelligenceReportData?> setIntel, Action<bool> setLoading, Action<string?> setError, CancellationToken ct, bool force = false)
+    {
+        setLoading(true);
+        try { setIntel(await api.GetStockIntelligenceAsync(locationId, force, ct)); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { setError(ex.Message); }
+        finally { setLoading(false); }
+    }
+
+    private static async Task LoadValuationAsync(PosApiClient api, int? locationId, int? supplierId, int? categoryId, string search, int page, Action<InventoryValueReport?> setVal, Action<bool> setLoading, Action<string?> setError, CancellationToken ct)
+    {
+        setLoading(true);
+        try { setVal(await api.GetInventoryValuationAsync(locationId, supplierId, categoryId, search, page, 30, ct)); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { setError(ex.Message); }
+        finally { setLoading(false); }
     }
 
     private static VisualNode RenderCreateModal(

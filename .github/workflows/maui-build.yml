@@ -1,0 +1,103 @@
+name: MAUI Native Builds
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'JASIntStoreManagement.Maui/**'
+      - '.github/workflows/maui-build.yml'
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    name: Android APK (Release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'microsoft'
+          java-version: '21'
+      - name: Install Android workload
+        run: dotnet workload install maui-android
+      - name: Build Android APK
+        run: |
+          dotnet publish JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj \
+            -f net11.0-android -c Release \
+            -p:IncludeAndroid=true \
+            -p:RuntimeIdentifier=android-arm64 \
+            -p:PublishTrimmed=false \
+            -p:PosServerUrl="https://jasintpos-lab.onrender.com" \
+            -o artifacts/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jaspos-android-arm64
+          path: artifacts/android/*.apk
+
+  build-windows:
+    name: Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Install Windows MAUI workload
+        run: dotnet workload install maui-windows
+      - name: Build Windows App
+        run: |
+          dotnet publish JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj `
+            -f net11.0-windows10.0.19041.0 -c Release `
+            -p:IncludeWindows=true `
+            -p:RuntimeIdentifier=win-x64 `
+            -p:PosServerUrl="https://jasintpos-lab.onrender.com" `
+            -o artifacts/windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jaspos-windows-x64
+          path: artifacts/windows
+
+  build-apple:
+    name: macOS Catalyst & iOS
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Install Apple MAUI workloads
+        run: dotnet workload install maui-maccatalyst maui-ios
+      - name: Build MacCatalyst
+        run: |
+          dotnet build JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj \
+            -f net11.0-maccatalyst -c Release \
+            -p:IncludeMacCatalyst=true \
+            -p:ValidateXcodeVersion=false \
+            -p:Registrar=dynamic \
+            -p:PosServerUrl="https://jasintpos-lab.onrender.com"
+      - name: Build iOS (unsigned archive verification)
+        run: |
+          dotnet build JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj \
+            -f net11.0-ios -c Release \
+            -p:IncludeIos=true \
+            -p:BuildIpa=false \
+            -p:CodesignKey="" \
+            -p:ValidateXcodeVersion=false \
+            -p:PosServerUrl="https://jasintpos-lab.onrender.com"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jaspos-apple-builds
+          path: |
+            JASIntStoreManagement.Maui/bin/Release/net11.0-maccatalyst/**/*.app
+            JASIntStoreManagement.Maui/bin/Release/net11.0-ios/**/*.app

@@ -439,7 +439,7 @@ public sealed class InventoryService(IServiceScopeFactory scopes, IConfiguration
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await RequireActor(db, actor, true, ct);
+        await RequireActor(db, actor, false, ct);
         return await db.Categories
             .Where(category => !category.IsDeleted)
             .OrderBy(category => category.Name)
@@ -467,7 +467,7 @@ public sealed class InventoryService(IServiceScopeFactory scopes, IConfiguration
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await RequireActor(db, actor, true, ct);
+        await RequireActor(db, actor, false, ct);
         return await db.Suppliers
             .Where(supplier => !supplier.IsDeleted)
             .OrderBy(supplier => supplier.Name)

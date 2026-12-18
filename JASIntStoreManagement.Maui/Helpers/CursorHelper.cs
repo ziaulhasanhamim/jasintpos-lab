@@ -40,6 +40,19 @@ public static class CursorHelper
         }
 #endif
     }
+
+#if WINDOWS
+    public static void ApplyWindowsHandCursor(object? platformView)
+    {
+        if (platformView is Microsoft.UI.Xaml.UIElement uiElement)
+        {
+            var hand = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Hand);
+            typeof(Microsoft.UI.Xaml.UIElement)
+                .GetProperty("ProtectedCursor", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)
+                ?.SetValue(uiElement, hand);
+        }
+    }
+#endif
 }
 
 public static class PointerCursorExtensions
