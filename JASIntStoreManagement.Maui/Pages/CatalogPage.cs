@@ -81,8 +81,10 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
         var (newSupplierLabel, setNewSupplierLabel) = UseState("");
         var (saving, setSaving) = UseState(false);
 
-        // Categories, Bulk Edit, Intelligence & Valuation state
+        // Categories, Attributes, Bulk Edit, Intelligence & Valuation state
         var (newCategoryName, setNewCategoryName) = UseState("");
+        var (attributes, setAttributes) = UseState<IReadOnlyList<ProductAttributeDefinitionOption>>([]);
+        var (newAttrName, setNewAttrName) = UseState("");
         var (selectedIds, setSelectedIds) = UseState<HashSet<int>>([]);
         var (bulkCatId, setBulkCatId) = UseState<int?>(null);
         var (bulkSupId, setBulkSupId) = UseState<int?>(null);
@@ -105,6 +107,12 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
 
         UseEffect(() =>
         {
+            if (catalogTab == "attributes")
+            {
+                var cts = new CancellationTokenSource();
+                _ = LoadAttributesAsync(api, setAttributes, setError, cts.Token);
+                return () => cts.Cancel();
+            }
             if (catalogTab == "intelligence")
             {
                 var cts = new CancellationTokenSource();
@@ -182,6 +190,7 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
                 HStack(
                     PosUi.ChipButton("Products", catalogTab == "products", () => setCatalogTab("products")),
                     PosUi.ChipButton("Categories", catalogTab == "categories", () => setCatalogTab("categories")),
+                    canManage ? PosUi.ChipButton("Attributes", catalogTab == "attributes", () => setCatalogTab("attributes")) : BoxView().WidthRequest(0),
                     canManage ? PosUi.ChipButton($"Bulk Edit ({selectedIds.Count})", catalogTab == "bulk", () => setCatalogTab("bulk")) : BoxView().WidthRequest(0),
                     PosUi.ChipButton("Stock Intelligence", catalogTab == "intelligence", () => setCatalogTab("intelligence")),
                     PosUi.ChipButton("Valuation", catalogTab == "valuation", () => setCatalogTab("valuation"))
@@ -324,6 +333,8 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
                     {
                         "categories" => RenderCategoriesTab(categories, newCategoryName, canManage, setNewCategoryName,
                             () => _ = CreateCategoryAsync(api, newCategoryName, setNewCategoryName, setCategories, setError, setNotice)),
+                        "attributes" => RenderAttributesTab(attributes, newAttrName, canManage, setNewAttrName,
+                            () => _ = CreateAttributeAsync(api, newAttrName, setNewAttrName, setAttributes, setError, setNotice)),
                         "bulk" => RenderBulkEditTab(items, selectedIds, categories, suppliers, bulkCatId, bulkSupId,
                             id =>
                             {
@@ -484,7 +495,10 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
         setError(null);
         try
         {
-            await Task.Delay(120, ct);
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                await Task.Delay(180, ct).ConfigureAwait(false);
+            }
             decimal? minStock = stockFilter == "in-stock" ? 0.001m : null;
             decimal? maxStock = stockFilter == "out-of-stock" ? 0m : null;
             bool? stockedOnly = stockFilter is "in-stock" or "out-of-stock" ? true : null;
@@ -867,6 +881,52 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
             }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(12)));
         }
         return stack;
+    }
+
+    private static VisualNode RenderAttributesTab(
+        IReadOnlyList<ProductAttributeDefinitionOption> attrs, string newName, bool canManage,
+        Action<string> setNewName, Action onCreate)
+    {
+        var stack = new MauiReactor.VStack().Spacing(10).AnimateEnter(6, 150);
+        if (canManage)
+        {
+            stack.Add(PosUi.Card(new MauiReactor.VStack
+            {
+                new MauiReactor.Label("Product Attributes (Size, Color, Storage, Voltage…)").FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                PosUi.InputField("New Attribute Name", newName, setNewName, "e.g. Color / Storage"),
+                PosUi.PrimaryButton("+ Add Attribute", onCreate)
+            }.Spacing(10)));
+        }
+        foreach (var attr in attrs)
+        {
+            stack.Add(PosUi.Card(new MauiReactor.Grid
+            {
+                new MauiReactor.Label(attr.Name).FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary).GridColumn(0),
+                PosUi.Pill(attr.IsArchived ? "Archived" : "Active", attr.IsArchived ? PosColors.SurfaceMuted : PosColors.SuccessSoft,
+                    attr.IsArchived ? PosColors.TextMuted : PosColors.SuccessText).GridColumn(1)
+            }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(12)));
+        }
+        return stack;
+    }
+
+    private static async Task LoadAttributesAsync(PosApiClient api, Action<IReadOnlyList<ProductAttributeDefinitionOption>> setAttrs, Action<string?> setError, CancellationToken ct)
+    {
+        try { setAttrs(await api.GetAttributesAsync(ct).ConfigureAwait(false)); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { setError(ex.Message); }
+    }
+
+    private static async Task CreateAttributeAsync(PosApiClient api, string name, Action<string> setName, Action<IReadOnlyList<ProductAttributeDefinitionOption>> setAttrs, Action<string?> setError, Action<string?> setNotice)
+    {
+        if (string.IsNullOrWhiteSpace(name)) { setError("Enter an attribute name."); return; }
+        try
+        {
+            await api.SaveAttributeAsync(new ProductAttributeDefinitionInput(null, name.Trim()));
+            setAttrs(await api.GetAttributesAsync());
+            setName("");
+            setNotice($"Attribute '{name.Trim()}' saved.");
+        }
+        catch (Exception ex) { setError(ex.Message); }
     }
 
     private static VisualNode RenderBulkEditTab(
@@ -1352,7 +1412,8 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
             }.Rows("Auto").Columns("*,Auto,Auto"),
             onTap,
             padding: new Thickness(14, 12)
-        );
+        ).WithContextMenu(
+            new PosContextAction($"Inspect / Edit {item.Name}", onTap));
     }
 
     private static VisualNode RenderDetailModal(

@@ -16,6 +16,7 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
         var currency = user.CurrencyCode;
 
         var (tab, setTab) = UseState("transfers");
+        var (page, setPage) = UseState(1);
         var (locations, setLocations) = UseState<IReadOnlyList<LocationRow>>([]);
         var (transfers, setTransfers) = UseState<PagedResult<TransferRow>?>(null);
         var (adjustments, setAdjustments) = UseState<PagedResult<StockAdjustmentHistory>?>(null);
@@ -32,6 +33,17 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
         var (trProdLabel, setTrProdLabel) = UseState("Search item below…");
         var (trQty, setTrQty) = UseState("1");
         var (trNotes, setTrNotes) = UseState("");
+
+        // Adjustment / Waste draft
+        var (adjLocId, setAdjLocId) = UseState(0);
+        var (adjDate, setAdjDate) = UseState(DateOnly.FromDateTime(DateTime.Today));
+        var (adjReason, setAdjReason) = UseState(StockAdjustmentReason.Damaged);
+        var (adjSearch, setAdjSearch) = UseState("");
+        var (adjResults, setAdjResults) = UseState<IReadOnlyList<StockAdjustmentProduct>>([]);
+        var (adjProd, setAdjProd) = UseState<StockAdjustmentProduct?>(null);
+        var (adjQty, setAdjQty) = UseState("-1");
+        var (adjCost, setAdjCost) = UseState("");
+        var (adjNotes, setAdjNotes) = UseState("");
 
         // Location form
         var (newLocName, setNewLocName) = UseState("");
@@ -53,9 +65,12 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
         UseEffect(() =>
         {
             var cts = new CancellationTokenSource();
-            _ = LoadTabAsync(api, tab, srcLocId, dstLocId, setLocations, setTransfers, setAdjustments, setStockTakes, setSrcLocId, setDstLocId, setLoading, setError, cts.Token);
+            _ = LoadTabAsync(
+                api, tab, page, srcLocId, dstLocId, adjLocId,
+                setLocations, setTransfers, setAdjustments, setStockTakes,
+                setSrcLocId, setDstLocId, setAdjLocId, setLoading, setError, cts.Token);
             return () => cts.Cancel();
-        }, tab, tick);
+        }, tab, page, tick);
 
         UseEffect(() =>
         {
@@ -65,9 +80,21 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
                 return () => { };
             }
             var cts = new CancellationTokenSource();
-            _ = SearchItemsAsync(api, trSearch, srcLocId, setTrResults, cts.Token);
+            _ = SearchTransferItemsAsync(api, trSearch, srcLocId, setTrResults, cts.Token);
             return () => cts.Cancel();
         }, trSearch, srcLocId);
+
+        UseEffect(() =>
+        {
+            if (string.IsNullOrWhiteSpace(adjSearch) || adjLocId <= 0)
+            {
+                setAdjResults([]);
+                return () => { };
+            }
+            var cts = new CancellationTokenSource();
+            _ = SearchAdjItemsAsync(api, adjSearch, adjLocId, setAdjResults, cts.Token);
+            return () => cts.Cancel();
+        }, adjSearch, adjLocId);
 
         var padH = isCompact ? 14 : 20;
 
@@ -76,17 +103,17 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
                 Grid("Auto", "*,Auto",
                     VStack(
                         Label("Stock Operations").FontSize(22).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
-                        Label("Inter-branch transfers, stock adjustments, physical stock takes & warehouse locations.")
+                        Label("Inter-branch transfers, stock adjustments / waste write-offs, stock takes & locations.")
                             .FontSize(12).TextColor(PosColors.TextSecondary)
                     ).GridColumn(0),
                     PosUi.SecondaryButton("Refresh", () => setTick(tick + 1), !loading).GridColumn(1)
                 ),
                 ScrollView(
                     HStack(
-                        PosUi.ChipButton("Transfers", tab == "transfers", () => setTab("transfers")),
-                        PosUi.ChipButton("Adjustments / Waste", tab == "adjustments", () => setTab("adjustments")),
-                        PosUi.ChipButton("Stock Takes", tab == "takes", () => setTab("takes")),
-                        PosUi.ChipButton("Locations", tab == "locations", () => setTab("locations"))
+                        PosUi.ChipButton("Transfers", tab == "transfers", () => { setTab("transfers"); setPage(1); }),
+                        PosUi.ChipButton("Adjustments / Waste", tab == "adjustments", () => { setTab("adjustments"); setPage(1); }),
+                        PosUi.ChipButton("Stock Takes", tab == "takes", () => { setTab("takes"); setPage(1); }),
+                        PosUi.ChipButton("Locations", tab == "locations", () => { setTab("locations"); setPage(1); })
                     ).Spacing(6)
                 ).Orientation(ScrollOrientation.Horizontal)
             ).Spacing(8).GridRow(0).Margin(padH, 12, padH, 8),
@@ -103,9 +130,20 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
                     ? PosUi.LoadingBox("Loading stock operations…")
                     : tab switch
                     {
-                        "adjustments" => RenderAdjustmentsTab(adjustments, currency),
+                        "adjustments" => RenderAdjustmentsTab(
+                            locations, adjustments, adjLocId, adjDate, adjReason, adjSearch, adjResults,
+                            adjProd, adjQty, adjCost, adjNotes, busy, currency, page, isCompact,
+                            setAdjLocId, setAdjDate, setAdjReason, setAdjSearch,
+                            p =>
+                            {
+                                setAdjProd(p);
+                                setAdjCost(p.Cost.ToString("0.##", CultureInfo.InvariantCulture));
+                                setAdjSearch("");
+                            },
+                            setAdjQty, setAdjCost, setAdjNotes, setPage,
+                            () => _ = SubmitAdjustmentAsync(api, adjLocId, adjDate, adjReason, adjProd, adjQty, adjCost, adjNotes, setBusy, setError, setNotice, setAdjProd, setAdjNotes, setTick, tick)),
                         "takes" => RenderStockTakesTab(
-                            stockTakes, activeTake, takeCounts, locations, srcLocId, busy, currency,
+                            stockTakes, activeTake, takeCounts, locations, srcLocId, busy, currency, page, isCompact,
                             id => _ = OpenStockTakeAsync(api, id, setActiveTake, setTakeCounts, setError),
                             () => _ = StartStockTakeAsync(api, srcLocId, setBusy, setError, setNotice, setActiveTake, setTakeCounts, setTick, tick),
                             (prodId, val) =>
@@ -115,17 +153,19 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
                             },
                             () => _ = SaveTakeCountsAsync(api, activeTake!, takeCounts, false, setBusy, setError, setNotice, setActiveTake, setTick, tick),
                             () => _ = SaveTakeCountsAsync(api, activeTake!, takeCounts, true, setBusy, setError, setNotice, setActiveTake, setTick, tick),
-                            () => setActiveTake(null)),
+                            () => _ = DiscardTakeAsync(api, activeTake!.Id, setBusy, setError, setNotice, setActiveTake, setTick, tick),
+                            () => setActiveTake(null),
+                            setPage),
                         "locations" => RenderLocationsTab(
                             locations, newLocName, newLocCanSell, busy,
                             setNewLocName, () => setNewLocCanSell(!newLocCanSell),
                             () => _ = CreateLocationAsync(api, newLocName, newLocCanSell, setBusy, setError, setNotice, setNewLocName, setTick, tick),
                             loc => _ = ToggleSellingAsync(api, loc, setError, setNotice, setTick, tick)),
                         _ => RenderTransfersTab(
-                            locations, transfers, srcLocId, dstLocId, trSearch, trResults, trProdId, trProdLabel, trQty, trNotes, busy,
+                            locations, transfers, srcLocId, dstLocId, trSearch, trResults, trProdId, trProdLabel, trQty, trNotes, busy, page, isCompact,
                             setSrcLocId, setDstLocId, setTrSearch,
                             item => { setTrProdId(item.Id); setTrProdLabel($"{item.Name} (Avail: {item.Stock:0.##})"); setTrSearch(""); },
-                            setTrQty, setTrNotes,
+                            setTrQty, setTrNotes, setPage,
                             () => _ = SubmitTransferAsync(api, srcLocId, dstLocId, trProdId, trQty, trNotes, setBusy, setError, setNotice, setTrNotes, setTick, tick))
                     }
             ).GridRow(2).Margin(padH, 0, padH, 14)
@@ -133,16 +173,14 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
     }
 
     private static VisualNode RenderTransfersTab(
-        IReadOnlyList<LocationRow> locations,
-        PagedResult<TransferRow>? history,
-        int srcId, int dstId,
-        string search, IReadOnlyList<ItemRow> results,
-        int prodId, string prodLabel, string qtyText, string notes, bool busy,
+        IReadOnlyList<LocationRow> locations, PagedResult<TransferRow>? history,
+        int srcId, int dstId, string search, IReadOnlyList<ItemRow> results,
+        int prodId, string prodLabel, string qtyText, string notes, bool busy, int page, bool isCompact,
         Action<int> setSrc, Action<int> setDst, Action<string> setSearch,
-        Action<ItemRow> onPickProd, Action<string> setQty, Action<string> setNotes,
+        Action<ItemRow> onPickProd, Action<string> setQty, Action<string> setNotes, Action<int> setPage,
         Action onSubmit)
     {
-        var stack = new MauiReactor.VStack().Spacing(10);
+        var stack = new MauiReactor.VStack().Spacing(10).AnimateEnter(6, 150);
         var srcRow = new MauiReactor.HStack().Spacing(6);
         var dstRow = new MauiReactor.HStack().Spacing(6);
         foreach (var loc in locations)
@@ -180,7 +218,7 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
             PosUi.PrimaryButton(busy ? "Transferring…" : "Transfer Stock", onSubmit, !busy && prodId > 0 && srcId != dstId)
         }.Spacing(8)));
 
-        stack.Add(new MauiReactor.Label("Recent Transfers").FontSize(15).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary));
+        stack.Add(new MauiReactor.Label("Transfer History").FontSize(15).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary));
         if (history is null || history.Items.Count == 0)
         {
             stack.Add(PosUi.EmptyCard("No transfers recorded yet", "Use the form above to move stock between locations."));
@@ -194,23 +232,84 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
                     new MauiReactor.VStack
                     {
                         new MauiReactor.Label($"{row.Product} (×{row.Quantity:0.##})").FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
-                        new MauiReactor.Label($"{row.Source} → {row.Destination} · {row.At.ToLocalTime():yyyy-MM-dd HH:mm}")
+                        new MauiReactor.Label($"{row.Source} → {row.Destination} · {row.At.ToLocalTime():yyyy-MM-dd HH:mm} · {row.Notes}")
                             .FontSize(11).TextColor(PosColors.TextSecondary)
                     }.GridColumn(0),
                     PosUi.Pill($"#{row.Id}", PosColors.SurfaceMuted, PosColors.TextSecondary).GridColumn(1)
                 }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(12)));
             }
+            stack.Add(PosUi.PaginationBar(page, history.Pagination.Size, history.Pagination.Total, setPage, isCompact: isCompact));
         }
         return stack;
     }
 
-    private static VisualNode RenderAdjustmentsTab(PagedResult<StockAdjustmentHistory>? history, string currency)
+    private static VisualNode RenderAdjustmentsTab(
+        IReadOnlyList<LocationRow> locations, PagedResult<StockAdjustmentHistory>? history,
+        int locId, DateOnly date, StockAdjustmentReason reason,
+        string search, IReadOnlyList<StockAdjustmentProduct> results,
+        StockAdjustmentProduct? selectedProd, string qtyText, string costText, string notes,
+        bool busy, string currency, int page, bool isCompact,
+        Action<int> setLoc, Action<DateOnly> setDate, Action<StockAdjustmentReason> setReason,
+        Action<string> setSearch, Action<StockAdjustmentProduct> onPickProd,
+        Action<string> setQty, Action<string> setCost, Action<string> setNotes, Action<int> setPage,
+        Action onSubmit)
     {
-        var stack = new MauiReactor.VStack
-        {
-            PosUi.Banner("Tip: Record per-item adjustments directly inside Catalog → Item Detail → Adjust Stock.", isError: false)
-        }.Spacing(8);
+        var stack = new MauiReactor.VStack().Spacing(10).AnimateEnter(6, 150);
 
+        var locRow = new MauiReactor.HStack().Spacing(6);
+        foreach (var l in locations)
+        {
+            var cap = l;
+            locRow.Add(PosUi.ChipButton(cap.Name, locId == cap.Id, () => setLoc(cap.Id)));
+        }
+
+        var reasons = new[]
+        {
+            (StockAdjustmentReason.Damaged, "Damaged"),
+            (StockAdjustmentReason.Expired, "Expired"),
+            (StockAdjustmentReason.LossShrinkage, "Loss / Shrinkage"),
+            (StockAdjustmentReason.StoreUse, "Store Use"),
+            (StockAdjustmentReason.PromotionalGift, "Promo Gift"),
+            (StockAdjustmentReason.OpeningOrFound, "Opening / Found")
+        };
+        var reasonRow = new MauiReactor.HStack().Spacing(6);
+        foreach (var (rVal, rLabel) in reasons)
+        {
+            var cap = rVal;
+            reasonRow.Add(PosUi.ChipButton(rLabel, reason == cap, () => setReason(cap), PosColors.Warning));
+        }
+
+        var pickerList = new MauiReactor.VStack().Spacing(4);
+        foreach (var p in results.Take(6))
+        {
+            var cap = p;
+            pickerList.Add(PosUi.ClickableCard(
+                new MauiReactor.Label($"{cap.Name} ({cap.Barcode ?? "#" + cap.Id}) · Cost {PosFormat.Money(cap.Cost, currency)}")
+                    .FontSize(12).TextColor(PosColors.TextPrimary),
+                () => onPickProd(cap),
+                padding: new Thickness(8)));
+        }
+
+        stack.Add(PosUi.Card(new MauiReactor.VStack
+        {
+            new MauiReactor.Label("Record Stock Adjustment / Waste").FontSize(15).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+            new MauiReactor.ScrollView(locRow).Orientation(ScrollOrientation.Horizontal),
+            new MauiReactor.ScrollView(reasonRow).Orientation(ScrollOrientation.Horizontal),
+            PosUi.DatePickerField("Adjustment Date", date, setDate),
+            PosUi.SearchInput(search, setSearch, "Search item by name or barcode…"),
+            pickerList,
+            new MauiReactor.Label(selectedProd is not null ? $"Selected: {selectedProd.Name}" : "Pick an item above")
+                .FontSize(12).FontAttributes(FontAttributes.Bold).TextColor(PosColors.Primary),
+            new MauiReactor.Grid
+            {
+                PosUi.InputField("Qty Delta (-out / +in)", qtyText, setQty, "-1", keyboard: Keyboard.Numeric).GridColumn(0),
+                PosUi.InputField($"Unit Cost ({currency})", costText, setCost, "0.00", keyboard: Keyboard.Numeric).GridColumn(1).Margin(6, 0, 0, 0)
+            }.Rows("Auto").Columns("*,*"),
+            PosUi.InputField("Adjustment Reason / Notes", notes, setNotes, "Broken seal / expired batch / opening count"),
+            PosUi.PrimaryButton(busy ? "Posting…" : "Post Adjustment", onSubmit, !busy && selectedProd is not null && locId > 0, PosColors.Warning)
+        }.Spacing(8)));
+
+        stack.Add(new MauiReactor.Label("Adjustment History").FontSize(15).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary));
         if (history is null || history.Items.Count == 0)
         {
             stack.Add(PosUi.EmptyCard("No stock adjustments", "Adjustments and waste write-offs appear here."));
@@ -228,25 +327,17 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
                 new MauiReactor.Label(PosFormat.Money(row.Value, currency)).FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.Primary).VCenter().GridColumn(1)
             }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(12)));
         }
+        stack.Add(PosUi.PaginationBar(page, history.Pagination.Size, history.Pagination.Total, setPage, isCompact: isCompact));
         return stack;
     }
 
     private static VisualNode RenderStockTakesTab(
-        PagedResult<StockTakeRow>? takes,
-        StockTakePage? active,
-        Dictionary<int, string> counts,
-        IReadOnlyList<LocationRow> locations,
-        int selectedLocId,
-        bool busy,
-        string currency,
-        Action<int> onOpen,
-        Action onStartNew,
-        Action<int, string> onCountChange,
-        Action onSaveDraft,
-        Action onApply,
-        Action onCloseActive)
+        PagedResult<StockTakeRow>? takes, StockTakePage? active, Dictionary<int, string> counts,
+        IReadOnlyList<LocationRow> locations, int selectedLocId, bool busy, string currency, int page, bool isCompact,
+        Action<int> onOpen, Action onStartNew, Action<int, string> onCountChange,
+        Action onSaveDraft, Action onApply, Action onDiscard, Action onCloseActive, Action<int> setPage)
     {
-        var stack = new MauiReactor.VStack().Spacing(10);
+        var stack = new MauiReactor.VStack().Spacing(10).AnimateEnter(6, 150);
         if (active is not null)
         {
             stack.Add(PosUi.Card(new MauiReactor.VStack
@@ -262,11 +353,12 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
                     PosUi.SecondaryButton("Back to List", onCloseActive).GridColumn(1)
                 }.Rows("Auto").Columns("*,Auto"),
                 active.CanEdit
-                    ? new MauiReactor.HStack
+                    ? new MauiReactor.FlexLayout
                     {
-                        PosUi.SecondaryButton(busy ? "Saving…" : "Save Counts", onSaveDraft, !busy),
-                        PosUi.PrimaryButton("Finalize & Apply Variance", onApply, !busy, PosColors.Success)
-                    }.Spacing(8)
+                        PosUi.SecondaryButton(busy ? "Saving…" : "Save Counts", onSaveDraft, !busy).Margin(0, 0, 6, 6),
+                        PosUi.PrimaryButton("Finalize & Apply Variance", onApply, !busy, PosColors.Success).Margin(0, 0, 6, 6),
+                        PosUi.SecondaryButton("Discard Draft", onDiscard, !busy).Margin(0, 0, 6, 6)
+                    }.Wrap(Microsoft.Maui.Layouts.FlexWrap.Wrap)
                     : (VisualNode)new MauiReactor.BoxView().HeightRequest(0)
             }.Spacing(8)));
 
@@ -318,16 +410,16 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
                 PosUi.Pill(cap.CompletedAt.HasValue ? "Completed" : "Draft",
                     cap.CompletedAt.HasValue ? PosColors.SuccessSoft : PosColors.WarningSoft,
                     cap.CompletedAt.HasValue ? PosColors.SuccessText : PosColors.WarningText).GridColumn(1)
-            }.Rows("Auto").Columns("*,Auto"), () => onOpen(cap.Id), padding: new Thickness(12)));
+            }.Rows("Auto").Columns("*,Auto"), () => onOpen(cap.Id), padding: new Thickness(12))
+            .WithContextMenu(new PosContextAction($"Open Stock Take #{cap.Id}", () => onOpen(cap.Id))));
         }
+        stack.Add(PosUi.PaginationBar(page, takes.Pagination.Size, takes.Pagination.Total, setPage, isCompact: isCompact));
         return stack;
     }
 
     private static VisualNode RenderLocationsTab(
-        IReadOnlyList<LocationRow> locations,
-        string newName, bool newCanSell, bool busy,
-        Action<string> setNewName, Action onToggleNewSell,
-        Action onCreate, Action<LocationRow> onToggleExisting)
+        IReadOnlyList<LocationRow> locations, string newName, bool newCanSell, bool busy,
+        Action<string> setNewName, Action onToggleNewSell, Action onCreate, Action<LocationRow> onToggleExisting)
     {
         var stack = new MauiReactor.VStack
         {
@@ -341,7 +433,7 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
                     PosUi.PrimaryButton(busy ? "Saving…" : "+ Add Location", onCreate, !busy)
                 }.Spacing(8)
             }.Spacing(10))
-        }.Spacing(10);
+        }.Spacing(10).AnimateEnter(6, 150);
 
         foreach (var loc in locations)
         {
@@ -354,41 +446,57 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
                     new MauiReactor.Label(cap.CanSell ? "Selling counter & stock location" : "Warehouse / storage only").FontSize(11).TextColor(PosColors.TextMuted)
                 }.GridColumn(0),
                 PosUi.ChipButton(cap.CanSell ? "Can Sell" : "Storage", cap.CanSell, () => onToggleExisting(cap), PosColors.Success).GridColumn(1)
-            }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(12)));
+            }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(12))
+            .WithContextMenu(new PosContextAction(cap.CanSell ? "Set Storage Only" : "Enable POS Selling", () => onToggleExisting(cap))));
         }
         return stack;
     }
 
     private static async Task LoadTabAsync(
-        PosApiClient api, string tab, int srcId, int dstId,
+        PosApiClient api, string tab, int page, int srcId, int dstId, int adjLocId,
         Action<IReadOnlyList<LocationRow>> setLocs,
         Action<PagedResult<TransferRow>?> setTransfers,
         Action<PagedResult<StockAdjustmentHistory>?> setAdjustments,
         Action<PagedResult<StockTakeRow>?> setTakes,
-        Action<int> setSrc, Action<int> setDst,
+        Action<int> setSrc, Action<int> setDst, Action<int> setAdjLoc,
         Action<bool> setLoading, Action<string?> setError, CancellationToken ct)
     {
         setLoading(true);
         try
         {
-            var locs = await api.GetStockLocationsAsync(ct);
+            var locs = await api.GetStockLocationsAsync(ct).ConfigureAwait(false);
             setLocs(locs);
             if (srcId <= 0 && locs.Count > 0) setSrc(locs[0].Id);
+            if (adjLocId <= 0 && locs.Count > 0) setAdjLoc(locs[0].Id);
             if (dstId <= 0 && locs.Count > 1) setDst(locs[1].Id);
             else if (dstId <= 0 && locs.Count > 0) setDst(locs[0].Id);
 
-            if (tab == "transfers") setTransfers(await api.GetTransfersAsync(1, 30, ct));
-            else if (tab == "adjustments") setAdjustments(await api.GetStockAdjustmentsAsync(1, 30, ct));
-            else if (tab == "takes") setTakes(await api.GetStockTakesAsync(1, 30, ct));
+            if (tab == "transfers") setTransfers(await api.GetTransfersAsync(page, 30, ct).ConfigureAwait(false));
+            else if (tab == "adjustments") setAdjustments(await api.GetStockAdjustmentsAsync(page, 30, ct).ConfigureAwait(false));
+            else if (tab == "takes") setTakes(await api.GetStockTakesAsync(page, 30, ct).ConfigureAwait(false));
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { setError(ex.Message); }
         finally { setLoading(false); }
     }
 
-    private static async Task SearchItemsAsync(PosApiClient api, string q, int locId, Action<IReadOnlyList<ItemRow>> setResults, CancellationToken ct)
+    private static async Task SearchTransferItemsAsync(PosApiClient api, string q, int locId, Action<IReadOnlyList<ItemRow>> setResults, CancellationToken ct)
     {
-        try { setResults(await api.SearchReceivingItemsAsync(q, locId, ct)); }
+        try
+        {
+            await Task.Delay(180, ct).ConfigureAwait(false);
+            setResults(await api.SearchReceivingItemsAsync(q, locId, ct).ConfigureAwait(false));
+        }
+        catch { }
+    }
+
+    private static async Task SearchAdjItemsAsync(PosApiClient api, string q, int locId, Action<IReadOnlyList<StockAdjustmentProduct>> setResults, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(180, ct).ConfigureAwait(false);
+            setResults(await api.SearchStockAdjustmentItemsAsync(locId, q, ct).ConfigureAwait(false));
+        }
         catch { }
     }
 
@@ -403,9 +511,31 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
         try
         {
             await api.CreateTransferAsync(new TransferCommand(Guid.NewGuid(), srcId, dstId, [new TransferLine(prodId, qty)], notes ?? ""));
-            setNotes("");
-            setTick(tick + 1);
-            setNotice("Stock transferred cleanly.");
+            setNotes(""); setTick(tick + 1); setNotice("Stock transferred cleanly.");
+        }
+        catch (Exception ex) { setError(ex.Message); }
+        finally { setBusy(false); }
+    }
+
+    private static async Task SubmitAdjustmentAsync(
+        PosApiClient api, int locId, DateOnly date, StockAdjustmentReason reason,
+        StockAdjustmentProduct? prod, string qtyText, string costText, string notes,
+        Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice,
+        Action<StockAdjustmentProduct?> setProd, Action<string> setNotes, Action<int> setTick, int tick)
+    {
+        if (locId <= 0 || prod is null) { setError("Select a location and item first."); return; }
+        if (!decimal.TryParse(qtyText, NumberStyles.Number, CultureInfo.InvariantCulture, out var qty) || qty == 0) { setError("Enter a non-zero quantity delta."); return; }
+        _ = decimal.TryParse(costText, NumberStyles.Number, CultureInfo.InvariantCulture, out var cost);
+        if (cost < 0) cost = 0;
+
+        setBusy(true);
+        try
+        {
+            await api.CreateStockAdjustmentAsync(new StockAdjustmentCommand(
+                Guid.NewGuid(), locId, date, notes ?? "",
+                [new StockAdjustmentEntry(prod.Id, qty, cost) { Reason = reason }])
+            { Reason = reason });
+            setProd(null); setNotes(""); setTick(tick + 1); setNotice($"Posted {reason} adjustment for {prod.Name}.");
         }
         catch (Exception ex) { setError(ex.Message); }
         finally { setBusy(false); }
@@ -470,6 +600,18 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
         finally { setBusy(false); }
     }
 
+    private static async Task DiscardTakeAsync(PosApiClient api, int id, Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice, Action<StockTakePage?> setActive, Action<int> setTick, int tick)
+    {
+        setBusy(true);
+        try
+        {
+            await api.DiscardStockTakeAsync(id);
+            setActive(null); setTick(tick + 1); setNotice($"Discarded stock take #{id}.");
+        }
+        catch (Exception ex) { setError(ex.Message); }
+        finally { setBusy(false); }
+    }
+
     private static async Task CreateLocationAsync(
         PosApiClient api, string name, bool canSell, Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice,
         Action<string> setName, Action<int> setTick, int tick)
@@ -479,9 +621,7 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
         try
         {
             await api.CreateLocationAsync(new LocationInput(name.Trim(), canSell));
-            setName("");
-            setTick(tick + 1);
-            setNotice($"Location '{name.Trim()}' created.");
+            setName(""); setTick(tick + 1); setNotice($"Location '{name.Trim()}' created.");
         }
         catch (Exception ex) { setError(ex.Message); }
         finally { setBusy(false); }
@@ -492,8 +632,7 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
         try
         {
             await api.UpdateLocationSellingAsync(loc.Id, !loc.CanSell);
-            setTick(tick + 1);
-            setNotice($"Updated '{loc.Name}'.");
+            setTick(tick + 1); setNotice($"Updated '{loc.Name}'.");
         }
         catch (Exception ex) { setError(ex.Message); }
     }

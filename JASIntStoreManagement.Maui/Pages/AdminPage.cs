@@ -19,23 +19,33 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
         var (servicing, setServicing) = UseState<MobileServicingPageData?>(null);
         var (settings, setSettings) = UseState<AppCustomizationSettings?>(null);
         var (usersPage, setUsersPage) = UseState<PagedResult<UserListItem>?>(null);
+        var (roleMatrix, setRoleMatrix) = UseState<IReadOnlyList<RolePermissionMatrixRow>>([]);
         var (calendar, setCalendar) = UseState<TradingCalendarPageData?>(null);
         var (auditPage, setAuditPage) = UseState<PagedResult<AuditLogRow>?>(null);
 
-        // Servicing input
+        // Servicing input (with DatePicker & Commission)
+        var (srvDate, setSrvDate) = UseState(DateOnly.FromDateTime(DateTime.Today));
         var (techId, setTechId) = UseState(0);
         var (srvLocId, setSrvLocId) = UseState(0);
         var (srvTotal, setSrvTotal) = UseState("");
         var (srvCost, setSrvCost) = UseState("");
+        var (srvComm, setSrvComm) = UseState("50");
         var (srvNotes, setSrvNotes) = UseState("");
         var (newTechName, setNewTechName) = UseState("");
 
-        // Settings input
+        // Full Settings input
         var (storeName, setStoreName) = UseState(user.StoreName);
+        var (storeSubtitle, setStoreSubtitle) = UseState("");
         var (storeAddr, setStoreAddr) = UseState("");
+        var (storeCity, setStoreCity) = UseState("");
         var (storePhone, setStorePhone) = UseState("");
+        var (storeEmail, setStoreEmail) = UseState("");
+        var (storeWebsite, setStoreWebsite) = UseState("");
         var (footerText, setFooterText) = UseState("");
+        var (currencyCode, setCurrencyCode) = UseState(user.CurrencyCode);
+        var (delivCharge, setDelivCharge) = UseState("0");
         var (deliveryOn, setDeliveryOn) = UseState(true);
+        var (showPayBreakdown, setShowPayBreakdown) = UseState(true);
 
         // User form
         var (newUsername, setNewUsername) = UseState("");
@@ -43,7 +53,14 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
         var (newUserRole, setNewUserRole) = UseState("SalesAssociate");
 
         // Calendar form
+        var (calYear, setCalYear) = UseState(DateTime.Today.Year);
+        var (closedDate, setClosedDate) = UseState(DateOnly.FromDateTime(DateTime.Today));
         var (closedReason, setClosedReason) = UseState("");
+
+        // Audit filters
+        var (auditSearch, setAuditSearch) = UseState("");
+        var (auditType, setAuditType) = UseState<string?>(null);
+        var (auditPageNum, setAuditPageNum) = UseState(1);
 
         var (loading, setLoading) = UseState(true);
         var (busy, setBusy) = UseState(false);
@@ -55,12 +72,13 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
         {
             var cts = new CancellationTokenSource();
             _ = LoadAdminTabAsync(
-                api, tab, isAdmin,
-                setServicing, setSettings, setUsersPage, setCalendar, setAuditPage,
-                setTechId, setSrvLocId, setStoreName, setStoreAddr, setStorePhone, setFooterText, setDeliveryOn,
-                setLoading, setError, cts.Token);
+                api, tab, isAdmin, srvDate, calYear, auditType, auditSearch, auditPageNum,
+                setServicing, setSettings, setUsersPage, setRoleMatrix, setCalendar, setAuditPage,
+                setTechId, setSrvLocId, setStoreName, setStoreSubtitle, setStoreAddr, setStoreCity,
+                setStorePhone, setStoreEmail, setStoreWebsite, setFooterText, setCurrencyCode, setDelivCharge,
+                setDeliveryOn, setShowPayBreakdown, setLoading, setError, cts.Token);
             return () => cts.Cancel();
-        }, tab, tick);
+        }, tab, srvDate, calYear, auditType, auditSearch, auditPageNum, tick);
 
         var padH = isCompact ? 14 : 20;
 
@@ -69,7 +87,7 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
                 Grid("Auto", "*,Auto",
                     VStack(
                         Label("Servicing & Administration").FontSize(22).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
-                        Label("Mobile servicing workbench, store branding, staff users, trading calendar & audit trail.")
+                        Label("Mobile servicing workbench, branding & receipt settings, users/permissions, calendar & audit trail.")
                             .FontSize(12).TextColor(PosColors.TextSecondary)
                     ).GridColumn(0),
                     PosUi.SecondaryButton("Refresh", () => setTick(tick + 1), !loading).GridColumn(1)
@@ -98,44 +116,62 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
                     : tab switch
                     {
                         "settings" => RenderSettings(
-                            storeName, storeAddr, storePhone, footerText, deliveryOn, busy,
-                            setStoreName, setStoreAddr, setStorePhone, setFooterText, () => setDeliveryOn(!deliveryOn),
-                            () => _ = SaveSettingsAsync(api, settings, storeName, storeAddr, storePhone, footerText, deliveryOn, setBusy, setError, setNotice, setTick, tick)),
+                            storeName, storeSubtitle, storeAddr, storeCity, storePhone, storeEmail, storeWebsite, footerText,
+                            currencyCode, delivCharge, deliveryOn, showPayBreakdown, busy,
+                            setStoreName, setStoreSubtitle, setStoreAddr, setStoreCity, setStorePhone, setStoreEmail, setStoreWebsite, setFooterText,
+                            setCurrencyCode, setDelivCharge, () => setDeliveryOn(!deliveryOn), () => setShowPayBreakdown(!showPayBreakdown),
+                            () => _ = SaveSettingsAsync(api, settings, storeName, storeSubtitle, storeAddr, storeCity, storePhone, storeEmail, storeWebsite, footerText, currencyCode, delivCharge, deliveryOn, showPayBreakdown, setBusy, setError, setNotice, setTick, tick),
+                            () => _ = ResetSettingsAsync(api, setBusy, setError, setNotice, setTick, tick)),
                         "users" => RenderUsers(
-                            usersPage, newUsername, newUserPass, newUserRole, busy,
+                            usersPage, roleMatrix, newUsername, newUserPass, newUserRole, busy,
                             setNewUsername, setNewUserPass, setNewUserRole,
-                            () => _ = CreateUserAsync(api, newUsername, newUserPass, newUserRole, setBusy, setError, setNotice, setNewUsername, setNewUserPass, setTick, tick)),
+                            () => _ = CreateUserAsync(api, newUsername, newUserPass, newUserRole, setBusy, setError, setNotice, setNewUsername, setNewUserPass, setTick, tick),
+                            (policy, role) => _ = ToggleRolePermissionAsync(api, roleMatrix, policy, role, setRoleMatrix, setError, setNotice)),
                         "calendar" => RenderCalendar(
-                            calendar, closedReason, busy, setClosedReason,
-                            () => _ = MarkTodayClosedAsync(api, closedReason, setBusy, setError, setNotice, setClosedReason, setTick, tick),
+                            calendar, calYear, closedDate, closedReason, busy,
+                            setCalYear, setClosedDate, setClosedReason,
+                            () => _ = MarkDateClosedAsync(api, closedDate, closedReason, setBusy, setError, setNotice, setClosedReason, setTick, tick),
                             id => _ = RemoveClosureAsync(api, id, setError, setNotice, setTick, tick)),
-                        "audit" => RenderAudit(auditPage),
+                        "audit" => RenderAudit(auditPage, auditType, auditSearch, auditPageNum, isCompact,
+                            t => { setAuditType(t); setAuditPageNum(1); },
+                            s => { setAuditSearch(s); setAuditPageNum(1); },
+                            setAuditPageNum),
                         _ => RenderServicing(
-                            servicing, techId, srvLocId, srvTotal, srvCost, srvNotes, newTechName, busy, currency,
-                            setTechId, setSrvLocId, setSrvTotal, setSrvCost, setSrvNotes, setNewTechName,
+                            servicing, srvDate, techId, srvLocId, srvTotal, srvCost, srvComm, srvNotes, newTechName, busy, currency,
+                            setSrvDate, t => { setTechId(t.Id); setSrvComm(t.DefaultCommissionRate.ToString("0.##", CultureInfo.InvariantCulture)); },
+                            setSrvLocId, setSrvTotal, setSrvCost, setSrvComm, setSrvNotes, setNewTechName,
                             () => _ = AddTechnicianAsync(api, newTechName, setBusy, setError, setNotice, setNewTechName, setTick, tick),
-                            () => _ = SaveServicingAsync(api, srvLocId, techId, srvTotal, srvCost, srvNotes, setBusy, setError, setNotice, setSrvTotal, setSrvCost, setSrvNotes, setTick, tick),
-                            () => _ = DepositProfitAsync(api, servicing, setBusy, setError, setNotice, setTick, tick))
+                            () => _ = SaveServicingAsync(api, srvDate, srvLocId, techId, srvTotal, srvCost, srvComm, srvNotes, setBusy, setError, setNotice, setSrvTotal, setSrvCost, setSrvNotes, setTick, tick),
+                            () => _ = DepositProfitAsync(api, servicing, setBusy, setError, setNotice, setTick, tick),
+                            id => _ = VoidServicingAsync(api, id, setBusy, setError, setNotice, setTick, tick))
                     }
             ).GridRow(2).Margin(padH, 0, padH, 14)
         );
     }
 
     private static VisualNode RenderServicing(
-        MobileServicingPageData? s, int techId, int locId, string total, string cost, string notes, string newTechName, bool busy, string currency,
-        Action<int> setTechId, Action<int> setLocId, Action<string> setTotal, Action<string> setCost, Action<string> setNotes, Action<string> setNewTech,
-        Action onAddTech, Action onSaveEntry, Action onDeposit)
+        MobileServicingPageData? s, DateOnly date, int techId, int locId, string total, string cost, string comm, string notes, string newTechName, bool busy, string currency,
+        Action<DateOnly> setDate, Action<TechnicianDto> onPickTech, Action<int> setLocId,
+        Action<string> setTotal, Action<string> setCost, Action<string> setComm, Action<string> setNotes, Action<string> setNewTech,
+        Action onAddTech, Action onSaveEntry, Action onDeposit, Action<int> onVoidEntry)
     {
         if (s is null) return PosUi.EmptyCard("Servicing unavailable", "Tap Refresh to try again.");
         var techChips = new MauiReactor.HStack().Spacing(6);
         foreach (var t in s.Technicians)
         {
             var cap = t;
-            techChips.Add(PosUi.ChipButton($"{cap.Name} ({cap.DefaultCommissionRate:0}%)", techId == cap.Id, () => setTechId(cap.Id)));
+            techChips.Add(PosUi.ChipButton($"{cap.Name} ({cap.DefaultCommissionRate:0}%)", techId == cap.Id, () => onPickTech(cap)));
+        }
+        var locChips = new MauiReactor.HStack().Spacing(6);
+        foreach (var l in s.Locations)
+        {
+            var cap = l;
+            locChips.Add(PosUi.ChipButton(cap.Name, locId == cap.Id, () => setLocId(cap.Id)));
         }
 
         var stack = new MauiReactor.VStack
         {
+            PosUi.DatePickerField("Servicing Date", date, setDate),
             new MauiReactor.Grid
             {
                 PosUi.KpiCard("Servicing Total", PosFormat.Money(s.Summary.TotalServicingAmount, currency), $"Shop Profit: {PosFormat.Money(s.Summary.TotalShopProfit, currency)}", null, PosColors.Primary, PosColors.PrimarySoft).GridColumn(0).Margin(0, 0, 6, 0),
@@ -149,12 +185,14 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
                     PosUi.InputField("New Technician", newTechName, setNewTech, "Technician name").GridColumn(0),
                     PosUi.SecondaryButton("+ Add Tech", onAddTech, !busy).VEnd().GridColumn(1).Margin(6, 0, 0, 0)
                 }.Rows("Auto").Columns("*,Auto"),
+                new MauiReactor.ScrollView(locChips).Orientation(ScrollOrientation.Horizontal),
                 new MauiReactor.ScrollView(techChips).Orientation(ScrollOrientation.Horizontal),
                 new MauiReactor.Grid
                 {
                     PosUi.InputField($"Service Charge ({currency})", total, setTotal, "0.00", keyboard: Keyboard.Numeric).GridColumn(0),
-                    PosUi.InputField($"Parts Cost ({currency})", cost, setCost, "0.00", keyboard: Keyboard.Numeric).GridColumn(1).Margin(6, 0, 0, 0)
-                }.Rows("Auto").Columns("*,*"),
+                    PosUi.InputField($"Parts Cost ({currency})", cost, setCost, "0.00", keyboard: Keyboard.Numeric).GridColumn(1).Margin(6, 0, 6, 0),
+                    PosUi.InputField("Tech %", comm, setComm, "50", keyboard: Keyboard.Numeric).GridColumn(2)
+                }.Rows("Auto").Columns("1*,1*,0.7*"),
                 PosUi.InputField("Job Notes / Device", notes, setNotes, "Screen / battery / IC repair"),
                 new MauiReactor.HStack
                 {
@@ -164,42 +202,76 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
                         : (VisualNode)new MauiReactor.BoxView().WidthRequest(0)
                 }.Spacing(8)
             }.Spacing(8))
-        }.Spacing(10);
+        }.Spacing(10).AnimateEnter(6, 150);
 
         foreach (var e in s.Entries)
         {
+            var cap = e;
             stack.Add(PosUi.Card(new MauiReactor.Grid
             {
                 new MauiReactor.VStack
                 {
-                    new MauiReactor.Label($"{e.TechnicianName} · {e.LocationName}").FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
-                    new MauiReactor.Label($"Charge {PosFormat.Money(e.TotalAmount, currency)} · Shop Profit {PosFormat.Money(e.ShopProfit, currency)} · {e.Notes}")
+                    new MauiReactor.Label($"{cap.TechnicianName} · {cap.LocationName}").FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                    new MauiReactor.Label($"Charge {PosFormat.Money(cap.TotalAmount, currency)} · Shop Profit {PosFormat.Money(cap.ShopProfit, currency)} · {cap.Notes}")
                         .FontSize(11).TextColor(PosColors.TextSecondary)
                 }.GridColumn(0),
-                PosUi.Pill(e.IsDeposited ? "Deposited" : "Pending", e.IsDeposited ? PosColors.SuccessSoft : PosColors.WarningSoft, e.IsDeposited ? PosColors.SuccessText : PosColors.WarningText).GridColumn(1)
-            }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(10)));
+                new MauiReactor.HStack
+                {
+                    PosUi.Pill(cap.IsDeposited ? "Deposited" : "Pending", cap.IsDeposited ? PosColors.SuccessSoft : PosColors.WarningSoft, cap.IsDeposited ? PosColors.SuccessText : PosColors.WarningText),
+                    !cap.IsDeposited ? PosUi.SecondaryButton("Void", () => onVoidEntry(cap.Id), !busy) : new MauiReactor.BoxView().WidthRequest(0)
+                }.Spacing(6).GridColumn(1)
+            }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(10))
+            .WithContextMenu(new PosContextAction($"Void Entry #{cap.Id}", () => onVoidEntry(cap.Id), Enabled: !cap.IsDeposited)));
         }
         return stack;
     }
 
     private static VisualNode RenderSettings(
-        string name, string addr, string phone, string footer, bool deliveryOn, bool busy,
-        Action<string> setName, Action<string> setAddr, Action<string> setPhone, Action<string> setFooter,
-        Action onToggleDelivery, Action onSave) =>
+        string name, string subtitle, string addr, string city, string phone, string email, string website, string footer,
+        string currency, string delivCharge, bool deliveryOn, bool showPayBreakdown, bool busy,
+        Action<string> setName, Action<string> setSubtitle, Action<string> setAddr, Action<string> setCity,
+        Action<string> setPhone, Action<string> setEmail, Action<string> setWebsite, Action<string> setFooter,
+        Action<string> setCurrency, Action<string> setDelivCharge, Action onToggleDelivery, Action onTogglePayBreakdown,
+        Action onSave, Action onReset) =>
         PosUi.Card(new MauiReactor.VStack
         {
-            new MauiReactor.Label("Store Branding & POS Behavior").FontSize(15).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
-            PosUi.InputField("Store Name", name, setName, "JAS International"),
-            PosUi.InputField("Address", addr, setAddr, "Branch / store address"),
-            PosUi.InputField("Phone", phone, setPhone, "Phone number"),
-            PosUi.InputField("Invoice Footer", footer, setFooter, "Thank you for visiting!"),
-            PosUi.ChipButton(deliveryOn ? "Online Delivery / COD: Enabled" : "Online Delivery / COD: Off", deliveryOn, onToggleDelivery, PosColors.Success),
-            PosUi.PrimaryButton(busy ? "Saving…" : "Save Store Settings", onSave, !busy)
-        }.Spacing(10));
+            new MauiReactor.Label("Store Branding, Bills & POS Behavior").FontSize(15).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+            new MauiReactor.Grid
+            {
+                PosUi.InputField("Store Name", name, setName, "JAS International").GridColumn(0),
+                PosUi.InputField("Currency Code", currency, setCurrency, "BDT").GridColumn(1).Margin(8, 0, 0, 0)
+            }.Rows("Auto").Columns("2*,1*"),
+            PosUi.InputField("Subtitle / Tagline", subtitle, setSubtitle, "Retail & Wholesale Store"),
+            PosUi.InputField("Address", addr, setAddr, "Shop / street address"),
+            new MauiReactor.Grid
+            {
+                PosUi.InputField("City", city, setCity, "Khulna 9100").GridColumn(0),
+                PosUi.InputField("Phone", phone, setPhone, "Phone number").GridColumn(1).Margin(8, 0, 0, 0)
+            }.Rows("Auto").Columns("*,*"),
+            new MauiReactor.Grid
+            {
+                PosUi.InputField("Email", email, setEmail, "store@example.com").GridColumn(0),
+                PosUi.InputField("Website", website, setWebsite, "www.jasinternational.com.bd").GridColumn(1).Margin(8, 0, 0, 0)
+            }.Rows("Auto").Columns("*,*"),
+            PosUi.InputField("Invoice Footer Note", footer, setFooter, "Thank you for visiting!"),
+            PosUi.InputField("Default Delivery Charge", delivCharge, setDelivCharge, "0", keyboard: Keyboard.Numeric),
+            new MauiReactor.FlexLayout
+            {
+                PosUi.ChipButton(deliveryOn ? "Online Delivery / COD: ON" : "Online Delivery / COD: OFF", deliveryOn, onToggleDelivery, PosColors.Success).Margin(0, 0, 8, 8),
+                PosUi.ChipButton(showPayBreakdown ? "Show Payment Split on Bill: ON" : "Show Payment Split on Bill: OFF", showPayBreakdown, onTogglePayBreakdown, PosColors.Primary).Margin(0, 0, 8, 8)
+            }.Wrap(Microsoft.Maui.Layouts.FlexWrap.Wrap),
+            new MauiReactor.HStack
+            {
+                PosUi.PrimaryButton(busy ? "Saving…" : "Save Store Settings", onSave, !busy),
+                PosUi.SecondaryButton("Reset to Defaults", onReset, !busy)
+            }.Spacing(8)
+        }.Spacing(10)).AnimateEnter(6, 150);
 
     private static VisualNode RenderUsers(
-        PagedResult<UserListItem>? u, string username, string pass, string role, bool busy,
-        Action<string> setUser, Action<string> setPass, Action<string> setRole, Action onCreate)
+        PagedResult<UserListItem>? u, IReadOnlyList<RolePermissionMatrixRow> matrix,
+        string username, string pass, string role, bool busy,
+        Action<string> setUser, Action<string> setPass, Action<string> setRole, Action onCreate,
+        Action<string, string> onToggleGrant)
     {
         var stack = new MauiReactor.VStack
         {
@@ -208,16 +280,19 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
                 new MauiReactor.Label("Create Staff Account").FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
                 PosUi.InputField("Username", username, setUser, "cashier1"),
                 PosUi.InputField("Password", pass, setPass, "At least 8 chars + digit", isPassword: true),
-                new MauiReactor.HStack
-                {
-                    PosUi.ChipButton("Admin", role == "Admin", () => setRole("Admin")),
-                    PosUi.ChipButton("InventoryManager", role == "InventoryManager", () => setRole("InventoryManager")),
-                    PosUi.ChipButton("SalesAssociate", role == "SalesAssociate", () => setRole("SalesAssociate")),
-                    PosUi.ChipButton("InventoryViewer", role == "InventoryViewer", () => setRole("InventoryViewer"))
-                }.Spacing(6),
+                new MauiReactor.ScrollView(
+                    new MauiReactor.HStack
+                    {
+                        PosUi.ChipButton("Admin", role == "Admin", () => setRole("Admin")),
+                        PosUi.ChipButton("InventoryManager", role == "InventoryManager", () => setRole("InventoryManager")),
+                        PosUi.ChipButton("SalesAssociate", role == "SalesAssociate", () => setRole("SalesAssociate")),
+                        PosUi.ChipButton("Cashier", role == "Cashier", () => setRole("Cashier")),
+                        PosUi.ChipButton("InventoryViewer", role == "InventoryViewer", () => setRole("InventoryViewer"))
+                    }.Spacing(6)
+                ).Orientation(ScrollOrientation.Horizontal),
                 PosUi.PrimaryButton(busy ? "Creating…" : "+ Create User", onCreate, !busy)
             }.Spacing(8))
-        }.Spacing(10);
+        }.Spacing(10).AnimateEnter(6, 150);
 
         if (u is not null)
         {
@@ -234,20 +309,50 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
                 }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(10)));
             }
         }
+
+        if (matrix.Count > 0)
+        {
+            stack.Add(new MauiReactor.Label("Role Permission Matrix").FontSize(15).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary));
+            foreach (var perm in matrix)
+            {
+                var cap = perm;
+                stack.Add(PosUi.Card(new MauiReactor.VStack
+                {
+                    new MauiReactor.Label(cap.Title).FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                    new MauiReactor.Label(cap.Description).FontSize(11).TextColor(PosColors.TextSecondary),
+                    new MauiReactor.HStack
+                    {
+                        PosUi.ChipButton("Cashier", cap.CashierGranted, () => onToggleGrant(cap.PolicyName, "Cashier"), PosColors.Success),
+                        PosUi.ChipButton("SalesAssociate", cap.SalesAssociateGranted, () => onToggleGrant(cap.PolicyName, "SalesAssociate"), PosColors.Primary),
+                        PosUi.ChipButton("InventoryViewer", cap.InventoryViewerGranted, () => onToggleGrant(cap.PolicyName, "InventoryViewer"), PosColors.Info)
+                    }.Spacing(6)
+                }.Spacing(6), padding: new Thickness(10)));
+            }
+        }
         return stack;
     }
 
-    private static VisualNode RenderCalendar(TradingCalendarPageData? cal, string reason, bool busy, Action<string> setReason, Action onMarkToday, Action<int> onRemove)
+    private static VisualNode RenderCalendar(
+        TradingCalendarPageData? cal, int year, DateOnly closedDate, string reason, bool busy,
+        Action<int> setYear, Action<DateOnly> setDate, Action<string> setReason,
+        Action onMarkDate, Action<int> onRemove)
     {
         var stack = new MauiReactor.VStack
         {
+            new MauiReactor.HStack
+            {
+                PosUi.ChipButton($"{DateTime.Today.Year - 1}", year == DateTime.Today.Year - 1, () => setYear(DateTime.Today.Year - 1)),
+                PosUi.ChipButton($"{DateTime.Today.Year}", year == DateTime.Today.Year, () => setYear(DateTime.Today.Year)),
+                PosUi.ChipButton($"{DateTime.Today.Year + 1}", year == DateTime.Today.Year + 1, () => setYear(DateTime.Today.Year + 1))
+            }.Spacing(6),
             PosUi.Card(new MauiReactor.VStack
             {
-                new MauiReactor.Label("Mark Today as Closed / Holiday").FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                new MauiReactor.Label("Mark Non-Trading / Holiday Date").FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                PosUi.DatePickerField("Closed Date", closedDate, setDate),
                 PosUi.InputField("Reason", reason, setReason, "e.g. Eid Holiday / Weekly Off"),
-                PosUi.PrimaryButton(busy ? "Marking…" : "Mark Today Closed (Store-wide)", onMarkToday, !busy, PosColors.Warning)
+                PosUi.PrimaryButton(busy ? "Marking…" : "Mark Date Closed (Store-wide)", onMarkDate, !busy, PosColors.Warning)
             }.Spacing(8))
-        }.Spacing(8);
+        }.Spacing(8).AnimateEnter(6, 150);
 
         if (cal is not null)
         {
@@ -268,10 +373,29 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
         return stack;
     }
 
-    private static VisualNode RenderAudit(PagedResult<AuditLogRow>? audit)
+    private static VisualNode RenderAudit(
+        PagedResult<AuditLogRow>? audit, string? recordType, string search, int page, bool isCompact,
+        Action<string?> setType, Action<string> setSearch, Action<int> setPage)
     {
-        if (audit is null || audit.Items.Count == 0) return PosUi.EmptyCard("No audit events", "Changes and approvals appear here.");
-        var stack = new MauiReactor.VStack().Spacing(8);
+        var types = new[] { ((string?)null, "All"), ("sale", "Sales"), ("purchase", "Receiving"), ("expense", "Expenses"), ("cash_count", "Cash Counts"), ("product", "Products") };
+        var filterRow = new MauiReactor.HStack().Spacing(6);
+        foreach (var (tKey, tLabel) in types)
+        {
+            var cap = tKey;
+            filterRow.Add(PosUi.ChipButton(tLabel, recordType == cap, () => setType(cap)));
+        }
+
+        var stack = new MauiReactor.VStack
+        {
+            new MauiReactor.ScrollView(filterRow).Orientation(ScrollOrientation.Horizontal),
+            PosUi.SearchInput(search, setSearch, "Search actor, reason, or ID…")
+        }.Spacing(8).AnimateEnter(6, 150);
+
+        if (audit is null || audit.Items.Count == 0)
+        {
+            stack.Add(PosUi.EmptyCard("No audit events", "Changes and approvals matching your filter appear here."));
+            return stack;
+        }
         foreach (var row in audit.Items)
         {
             stack.Add(PosUi.Card(new MauiReactor.VStack
@@ -284,15 +408,19 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
                 new MauiReactor.Label($"{row.CreatedAt.ToLocalTime():yyyy-MM-dd HH:mm} · {row.Reason}").FontSize(12).TextColor(PosColors.TextSecondary)
             }.Spacing(4), padding: new Thickness(10)));
         }
+        stack.Add(PosUi.PaginationBar(page, audit.Pagination.Size, audit.Pagination.Total, setPage, isCompact: isCompact));
         return stack;
     }
 
     private static async Task LoadAdminTabAsync(
-        PosApiClient api, string tab, bool isAdmin,
+        PosApiClient api, string tab, bool isAdmin, DateOnly srvDate, int calYear, string? auditType, string auditSearch, int auditPageNum,
         Action<MobileServicingPageData?> setServicing, Action<AppCustomizationSettings?> setSettings,
-        Action<PagedResult<UserListItem>?> setUsers, Action<TradingCalendarPageData?> setCal, Action<PagedResult<AuditLogRow>?> setAudit,
+        Action<PagedResult<UserListItem>?> setUsers, Action<IReadOnlyList<RolePermissionMatrixRow>> setMatrix,
+        Action<TradingCalendarPageData?> setCal, Action<PagedResult<AuditLogRow>?> setAudit,
         Action<int> setTechId, Action<int> setSrvLocId,
-        Action<string> setName, Action<string> setAddr, Action<string> setPhone, Action<string> setFooter, Action<bool> setDeliv,
+        Action<string> setName, Action<string> setSub, Action<string> setAddr, Action<string> setCity,
+        Action<string> setPhone, Action<string> setEmail, Action<string> setWebsite, Action<string> setFooter,
+        Action<string> setCur, Action<string> setDelivCharge, Action<bool> setDeliv, Action<bool> setPaySplit,
         Action<bool> setLoading, Action<string?> setError, CancellationToken ct)
     {
         setLoading(true);
@@ -300,16 +428,33 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
         {
             if (tab == "settings" && isAdmin)
             {
-                var st = await api.GetStoreSettingsAsync(ct);
+                var st = await api.GetStoreSettingsAsync(ct).ConfigureAwait(false);
                 setSettings(st);
-                setName(st.StoreName); setAddr(st.StoreAddress); setPhone(st.StorePhone); setFooter(st.InvoiceFooter); setDeliv(st.OnlineDeliveryEnabled);
+                setName(st.StoreName); setSub(st.StoreSubtitle); setAddr(st.StoreAddress); setCity(st.StoreCity);
+                setPhone(st.StorePhone); setEmail(st.StoreEmail); setWebsite(st.StoreWebsite); setFooter(st.InvoiceFooter);
+                setCur(st.CurrencyCode); setDelivCharge(st.DefaultDeliveryCharge.ToString("0.##", CultureInfo.InvariantCulture));
+                setDeliv(st.OnlineDeliveryEnabled); setPaySplit(st.ShowPaymentBreakdownOnBill);
             }
-            else if (tab == "users" && isAdmin) setUsers(await api.GetAdminUsersAsync(1, 50, ct));
-            else if (tab == "calendar" && isAdmin) setCal(await api.GetTradingCalendarAsync(null, ct));
-            else if (tab == "audit" && isAdmin) setAudit(await api.GetAuditLogsAsync(null, null, 1, 50, ct));
+            else if (tab == "users" && isAdmin)
+            {
+                var uTask = api.GetAdminUsersAsync(1, 50, ct);
+                var mTask = api.GetRolePermissionsAsync(ct);
+                await Task.WhenAll(uTask, mTask).ConfigureAwait(false);
+                setUsers(uTask.Result);
+                setMatrix(mTask.Result);
+            }
+            else if (tab == "calendar" && isAdmin)
+            {
+                setCal(await api.GetTradingCalendarAsync(calYear, ct).ConfigureAwait(false));
+            }
+            else if (tab == "audit" && isAdmin)
+            {
+                if (!string.IsNullOrWhiteSpace(auditSearch)) await Task.Delay(180, ct).ConfigureAwait(false);
+                setAudit(await api.GetAuditLogsAsync(auditType, auditSearch, auditPageNum, 30, ct).ConfigureAwait(false));
+            }
             else
             {
-                var srv = await api.GetServicingAsync(null, null, ct);
+                var srv = await api.GetServicingAsync(null, srvDate, ct).ConfigureAwait(false);
                 setServicing(srv);
                 if (srv.Technicians.Count > 0) setTechId(srv.Technicians[0].Id);
                 if (srv.Locations.Count > 0) setSrvLocId(srv.LocationId ?? srv.Locations[0].Id);
@@ -329,20 +474,31 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
         finally { setBusy(false); }
     }
 
-    private static async Task SaveServicingAsync(PosApiClient api, int locId, int techId, string totalText, string costText, string notes, Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice, Action<string> setTotal, Action<string> setCost, Action<string> setNotes, Action<int> setTick, int tick)
+    private static async Task SaveServicingAsync(
+        PosApiClient api, DateOnly date, int locId, int techId, string totalText, string costText, string commText, string notes,
+        Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice, Action<string> setTotal, Action<string> setCost, Action<string> setNotes, Action<int> setTick, int tick)
     {
         if (!decimal.TryParse(totalText, NumberStyles.Number, CultureInfo.InvariantCulture, out var total) || total < 0) { setError("Enter valid service charge."); return; }
         _ = decimal.TryParse(costText, NumberStyles.Number, CultureInfo.InvariantCulture, out var cost);
+        if (!decimal.TryParse(commText, NumberStyles.Number, CultureInfo.InvariantCulture, out var comm)) comm = 50m;
         setBusy(true);
         try
         {
             await api.SaveServicingEntryAsync(new MobileServicingEntryInput
             {
-                Date = DateOnly.FromDateTime(DateTime.Today), LocationId = locId, TechnicianId = techId,
-                TotalAmount = total, TotalCost = Math.Max(0m, cost), Notes = notes
+                Date = date, LocationId = locId, TechnicianId = techId,
+                TotalAmount = total, TotalCost = Math.Max(0m, cost), CommissionRate = Math.Clamp(comm, 0m, 100m), Notes = notes
             });
             setTotal(""); setCost(""); setNotes(""); setTick(tick + 1); setNotice("Servicing job saved.");
         }
+        catch (Exception ex) { setError(ex.Message); }
+        finally { setBusy(false); }
+    }
+
+    private static async Task VoidServicingAsync(PosApiClient api, int id, Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice, Action<int> setTick, int tick)
+    {
+        setBusy(true);
+        try { await api.VoidServicingEntryAsync(id, "Voided from app"); setTick(tick + 1); setNotice($"Servicing entry #{id} voided."); }
         catch (Exception ex) { setError(ex.Message); }
         finally { setBusy(false); }
     }
@@ -362,21 +518,36 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
         finally { setBusy(false); }
     }
 
-    private static async Task SaveSettingsAsync(PosApiClient api, AppCustomizationSettings? cur, string name, string addr, string phone, string footer, bool deliv, Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice, Action<int> setTick, int tick)
+    private static async Task SaveSettingsAsync(
+        PosApiClient api, AppCustomizationSettings? cur,
+        string name, string subtitle, string addr, string city, string phone, string email, string website, string footer,
+        string currency, string delivChargeText, bool deliv, bool showPayBreakdown,
+        Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice, Action<int> setTick, int tick)
     {
+        _ = decimal.TryParse(delivChargeText, NumberStyles.Number, CultureInfo.InvariantCulture, out var charge);
         setBusy(true);
         try
         {
             await api.SaveStoreSettingsAsync(new AppCustomizationInput
             {
-                StoreName = name, StoreAddress = addr, StorePhone = phone, InvoiceFooter = footer,
-                OnlineDeliveryEnabled = deliv, CurrencyCode = cur?.CurrencyCode ?? "BDT",
+                StoreName = name, StoreSubtitle = subtitle, StoreAddress = addr, StoreCity = city,
+                StorePhone = phone, StoreEmail = email, StoreWebsite = website, InvoiceFooter = footer,
+                CurrencyCode = string.IsNullOrWhiteSpace(currency) ? (cur?.CurrencyCode ?? "BDT") : currency.Trim(),
                 BusinessTimeZone = cur?.BusinessTimeZone ?? "Asia/Dhaka",
-                DefaultDeliveryCharge = cur?.DefaultDeliveryCharge ?? 0m,
-                ShowPaymentBreakdownOnBill = cur?.ShowPaymentBreakdownOnBill ?? true
+                DefaultDeliveryCharge = Math.Max(0m, charge),
+                OnlineDeliveryEnabled = deliv,
+                ShowPaymentBreakdownOnBill = showPayBreakdown
             });
             setTick(tick + 1); setNotice("Store settings updated.");
         }
+        catch (Exception ex) { setError(ex.Message); }
+        finally { setBusy(false); }
+    }
+
+    private static async Task ResetSettingsAsync(PosApiClient api, Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice, Action<int> setTick, int tick)
+    {
+        setBusy(true);
+        try { await api.ResetStoreSettingsAsync(); setTick(tick + 1); setNotice("Settings reset to defaults."); }
         catch (Exception ex) { setError(ex.Message); }
         finally { setBusy(false); }
     }
@@ -394,14 +565,46 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
         finally { setBusy(false); }
     }
 
-    private static async Task MarkTodayClosedAsync(PosApiClient api, string reason, Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice, Action<string> setReason, Action<int> setTick, int tick)
+    private static async Task ToggleRolePermissionAsync(
+        PosApiClient api, IReadOnlyList<RolePermissionMatrixRow> current, string policy, string role,
+        Action<IReadOnlyList<RolePermissionMatrixRow>> setMatrix, Action<string?> setError, Action<string?> setNotice)
+    {
+        var updated = current.Select(r =>
+        {
+            if (r.PolicyName != policy) return r;
+            return role switch
+            {
+                "Cashier" => r with { CashierGranted = !r.CashierGranted },
+                "SalesAssociate" => r with { SalesAssociateGranted = !r.SalesAssociateGranted },
+                "InventoryViewer" => r with { InventoryViewerGranted = !r.InventoryViewerGranted },
+                _ => r
+            };
+        }).ToList();
+
+        var grants = new List<RolePermissionToggle>();
+        foreach (var row in updated)
+        {
+            grants.Add(new RolePermissionToggle("Cashier", row.PolicyName, row.CashierGranted));
+            grants.Add(new RolePermissionToggle("SalesAssociate", row.PolicyName, row.SalesAssociateGranted));
+            grants.Add(new RolePermissionToggle("InventoryViewer", row.PolicyName, row.InventoryViewerGranted));
+        }
+        try
+        {
+            await api.SaveRolePermissionsAsync(new RolePermissionsUpdateRequest(grants));
+            setMatrix(updated);
+            setNotice($"Updated permission '{policy}' for {role}.");
+        }
+        catch (Exception ex) { setError(ex.Message); }
+    }
+
+    private static async Task MarkDateClosedAsync(PosApiClient api, DateOnly date, string reason, Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice, Action<string> setReason, Action<int> setTick, int tick)
     {
         if (string.IsNullOrWhiteSpace(reason)) { setError("Enter a closure reason."); return; }
         setBusy(true);
         try
         {
-            await api.MarkClosedDayAsync(new MarkNonTradingDayInput(DateOnly.FromDateTime(DateTime.Today), null, reason.Trim()));
-            setReason(""); setTick(tick + 1); setNotice("Trading calendar updated.");
+            await api.MarkClosedDayAsync(new MarkNonTradingDayInput(date, null, reason.Trim()));
+            setReason(""); setTick(tick + 1); setNotice($"Marked {date:yyyy-MM-dd} closed.");
         }
         catch (Exception ex) { setError(ex.Message); }
         finally { setBusy(false); }

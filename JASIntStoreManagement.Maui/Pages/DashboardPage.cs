@@ -18,6 +18,7 @@ public sealed class DashboardPage(AuthUserResponse user, Action<string, string?>
         var (loading, setLoading) = UseState(true);
         var (error, setError) = UseState<string?>(null);
         var (activeTab, setActiveTab) = UseState("sales");
+        var (selectedBillId, setSelectedBillId) = UseState<int?>(null);
         var (refreshTick, setRefreshTick) = UseState(0);
 
         UseEffect(() =>
@@ -87,8 +88,17 @@ public sealed class DashboardPage(AuthUserResponse user, Action<string, string?>
                     ? PosUi.LoadingBox("Loading today's store overview…")
                     : data is null
                         ? PosUi.EmptyCard("No overview data", "Tap Refresh to try loading store metrics again.")
-                        : RenderOverviewBody(data, currency, activeTab, setActiveTab, onNavigate, isCompact)
-            ).GridRow(2).Margin(padH, 0, padH, isCompact ? 10 : 16)
+                        : RenderOverviewBody(data, currency, activeTab, setActiveTab, onNavigate, id => setSelectedBillId(id), isCompact)
+            ).GridRow(2).Margin(padH, 0, padH, isCompact ? 10 : 16),
+
+            selectedBillId.HasValue
+                ? new BillViewerModal(
+                    selectedBillId.Value,
+                    currency,
+                    () => setSelectedBillId(null),
+                    _ => setRefreshTick(refreshTick + 1),
+                    isCompact: isCompact).GridRowSpan(3)
+                : (VisualNode)BoxView().HeightRequest(0)
         );
     }
 
@@ -134,6 +144,7 @@ public sealed class DashboardPage(AuthUserResponse user, Action<string, string?>
         string activeTab,
         Action<string> setActiveTab,
         Action<string, string?> onNavigate,
+        Action<int> onOpenBill,
         bool isCompact)
     {
         var gap = isCompact ? 4 : 6;
@@ -148,7 +159,7 @@ public sealed class DashboardPage(AuthUserResponse user, Action<string, string?>
                     d.TodayProfit is not null ? $"+{PosFormat.Money(d.TodayProfit.Value, currency)}" : null,
                     PosColors.SuccessText,
                     PosColors.SuccessSoft,
-                    () => onNavigate("operations", "sales"))
+                    () => onNavigate("reports", "sales"))
                     .GridRow(0).GridColumn(0).Margin(0, 0, gap, gap),
 
                 PosUi.KpiCard(
@@ -156,11 +167,11 @@ public sealed class DashboardPage(AuthUserResponse user, Action<string, string?>
                     PosFormat.Money(d.OfficeCash + (d.BankBalance ?? 0m), currency),
                     d.BankBalance is not null
                         ? $"Cash {PosFormat.Money(d.OfficeCash, currency)}"
-                        : $"Cash drawer total",
+                        : $"Continuous drawer total",
                     $"{d.TotalDrawersCount} {(d.TotalDrawersCount == 1 ? "drawer" : "drawers")}",
                     PosColors.InfoText,
                     PosColors.InfoSoft,
-                    () => onNavigate("operations", "drawer"))
+                    () => onNavigate("finance", "drawer"))
                     .GridRow(0).GridColumn(1).Margin(gap, 0, 0, gap),
 
                 PosUi.KpiCard(
@@ -246,14 +257,14 @@ public sealed class DashboardPage(AuthUserResponse user, Action<string, string?>
                     {
                         "alerts" => RenderStockAlerts(d.StockAlerts, () => onNavigate("catalog", null)),
                         "deliveries" => RenderReceipts(d.Receipts, currency),
-                        _ => RenderRecentSales(d.RecentSales, currency, () => onNavigate("reports", "sales"))
+                        _ => RenderRecentSales(d.RecentSales, currency, onOpenBill)
                     }
                 }.Spacing(12)
             )
-        }.Spacing(16);
+        }.Spacing(16).AnimateEnter(8, 160);
     }
 
-    private static VisualNode RenderRecentSales(IReadOnlyList<RecentSaleRow> sales, string currency, Action onOpenSales)
+    private static VisualNode RenderRecentSales(IReadOnlyList<RecentSaleRow> sales, string currency, Action<int> onOpenBill)
     {
         if (sales.Count == 0)
         {
@@ -266,36 +277,38 @@ public sealed class DashboardPage(AuthUserResponse user, Action<string, string?>
         return new MauiReactor.VStack
         {
             sales.Take(10).Select(s =>
-                PosUi.ClickableCard(
+            {
+                var cap = s;
+                return PosUi.ClickableCard(
                     new MauiReactor.Grid
                     {
                         new MauiReactor.VStack
                         {
                             new MauiReactor.HStack
                             {
-                                new MauiReactor.Label(s.ReceiptNumber)
+                                new MauiReactor.Label(cap.ReceiptNumber)
                                     .FontSize(13)
                                     .FontAttributes(FontAttributes.Bold)
                                     .TextColor(PosColors.TextPrimary),
-                                PosUi.Pill(PosFormat.PaymentMethodLabel(s.PaymentMethod), PosColors.SurfaceMuted, PosColors.TextSecondary)
+                                PosUi.Pill(PosFormat.PaymentMethodLabel(cap.PaymentMethod), PosColors.SurfaceMuted, PosColors.TextSecondary)
                             }.Spacing(8),
-                            new MauiReactor.Label($"{s.Customer} · {s.ItemCount} {(s.ItemCount == 1 ? "item" : "items")} · {s.SoldAt.LocalDateTime:HH:mm}")
+                            new MauiReactor.Label($"{cap.Customer} · {cap.ItemCount} {(cap.ItemCount == 1 ? "item" : "items")} · {cap.SoldAt.LocalDateTime:HH:mm}")
                                 .FontSize(12)
                                 .TextColor(PosColors.TextSecondary)
                         }.Spacing(3).GridColumn(0),
 
-                        new MauiReactor.Label(PosFormat.Money(s.Total, currency))
+                        new MauiReactor.Label(PosFormat.Money(cap.Total, currency))
                             .FontSize(14)
                             .FontAttributes(FontAttributes.Bold)
                             .TextColor(PosColors.SuccessText)
                             .VCenter()
                             .GridColumn(1)
                     }.Rows("Auto").Columns("*,Auto"),
-                    onOpenSales,
+                    () => onOpenBill(cap.Id),
                     padding: new Thickness(12, 10),
                     background: PosColors.Background
-                )
-            ).ToArray()
+                ).WithContextMenu(new PosContextAction("View Invoice / Bill", () => onOpenBill(cap.Id)));
+            }).ToArray()
         }.Spacing(8);
     }
 

@@ -19,6 +19,45 @@ public static class PosUi
             .BackgroundColor(background ?? PosColors.Surface)
             .Padding(padding ?? new Thickness(16));
 
+    public static T AnimateEnter<T>(this T node, double slideY = 8, uint durationMs = 170) where T : MauiReactor.IVisualElement =>
+        (T)node.OnLoaded((sender, args) =>
+        {
+            if (sender is MauiControls.VisualElement ve)
+            {
+                ve.Opacity = 0;
+                ve.TranslationY = slideY;
+                _ = Task.WhenAll(
+                    ve.FadeToAsync(1, durationMs, Easing.CubicOut),
+                    ve.TranslateToAsync(0, 0, durationMs, Easing.CubicOut));
+            }
+        });
+
+    public static T WithContextMenu<T>(this T node, params PosContextAction[] actions) where T : MauiReactor.IVisualElement
+    {
+        if (actions.Length == 0) return node;
+        return (T)node.OnLoaded((sender, _) =>
+        {
+            if (sender is not MauiControls.VisualElement ve) return;
+            var flyout = new MauiControls.MenuFlyout();
+            foreach (var action in actions)
+            {
+                if (action.IsSeparator)
+                {
+                    flyout.Add(new MauiControls.MenuFlyoutSeparator());
+                    continue;
+                }
+                var item = new MauiControls.MenuFlyoutItem { Text = action.Label, IsEnabled = action.Enabled };
+                var handler = action.Handler;
+                if (handler is not null)
+                {
+                    item.Clicked += (_, _) => handler();
+                }
+                flyout.Add(item);
+            }
+            MauiControls.FlyoutBase.SetContextFlyout(ve, flyout);
+        });
+    }
+
     public static MauiReactor.Border ClickableCard(
         VisualNode child,
         Action onTap,
@@ -263,7 +302,7 @@ public static class PosUi
         .HCenter()
         .Padding(0, 24);
 
-    public static VisualNode ModalOverlay(VisualNode dialog, Action onBackdropTap, string? title = null, bool isCompact = false) =>
+    public static VisualNode ModalOverlay(VisualNode dialog, Action onBackdropTap, string? title = null, bool isCompact = false, double maxWidth = 580) =>
         new MauiReactor.Grid
         {
             new MauiReactor.BoxView()
@@ -315,14 +354,43 @@ public static class PosUi
             .StrokeThickness(1)
             .BackgroundColor(PosColors.Surface)
             .Padding(isCompact ? 14 : 20)
-            .MaximumWidthRequest(580)
-            .MaximumHeightRequest(680)
+            .MaximumWidthRequest(maxWidth)
+            .MaximumHeightRequest(740)
             .HCenter()
             .VCenter()
             .Margin(isCompact ? 10 : 20, isCompact ? 14 : 20)
+            .AnimateEnter(14, 180)
         }
         .Rows("*")
         .Columns("*");
+
+    public static MauiReactor.Border DatePickerField(string label, DateOnly date, Action<DateOnly> onChange) =>
+        new MauiReactor.Border(
+            new MauiReactor.VStack
+            {
+                new MauiReactor.Label(label.ToUpperInvariant())
+                    .FontSize(10)
+                    .FontAttributes(FontAttributes.Bold)
+                    .TextColor(PosColors.TextMuted),
+                new MauiReactor.DatePicker()
+                    .Date(date.ToDateTime(TimeOnly.MinValue))
+                    .Format("yyyy-MM-dd")
+                    .TextColor(PosColors.TextPrimary)
+                    .FontSize(13)
+                    .OnDateSelected((_, args) =>
+                    {
+                        if (args.NewDate is DateTime dt)
+                        {
+                            onChange(DateOnly.FromDateTime(dt));
+                        }
+                    })
+            }.Spacing(1)
+        )
+        .StrokeShape(new RoundRectangle().CornerRadius(10))
+        .Stroke(PosColors.BorderStrong)
+        .StrokeThickness(1)
+        .BackgroundColor(PosColors.Surface)
+        .Padding(10, 4);
 
     public static VisualNode EmptyCard(string title, string subtitle) =>
         Card(
@@ -501,6 +569,11 @@ public static class PosUi
             background: PosColors.SurfaceMuted
         );
     }
+}
+
+public sealed record PosContextAction(string Label, Action? Handler, bool Enabled = true, bool IsSeparator = false)
+{
+    public static PosContextAction Separator => new("", null, false, true);
 }
 
 public sealed record PickerOption(

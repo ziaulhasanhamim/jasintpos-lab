@@ -443,6 +443,8 @@ public sealed class CashCountInput
     public decimal? CountedCash { get; set; }
     public decimal? ExpectedCash { get; set; }
     public string? Notes { get; set; }
+    public bool IsBackdate { get; set; }
+    public DateTimeOffset? CountedAt { get; set; }
 }
 
 public sealed record CashSummary(CashMovementKind Kind, decimal Amount);
@@ -1389,3 +1391,101 @@ public sealed record PosCashDrawerUpdatedEvent(int LocationId, string Reason, Da
 public sealed record PosDraftsChangedEvent(int? LocationId, DateTimeOffset AtUtc);
 public sealed record PosCatalogChangedEvent(int? ProductId, string Action, DateTimeOffset AtUtc);
 public sealed record PosDeliveryClearedEvent(int LocationId, DateTimeOffset AtUtc);
+
+public sealed record SavedSessionCookie(string Name, string Value, string Path, string Domain);
+
+public sealed record CashExpectedAtResponse(decimal ExpectedCash);
+
+public sealed record ProductAttributeDefinitionOption(int Id, string Name, bool IsArchived = false);
+public sealed record ProductAttributeDefinitionInput(int? Id, string Name, bool IsArchived = false);
+
+public sealed record ExpenseCategoryOption(int Id, string Name, bool IsArchived = false);
+public sealed record ExpenseCategoryInput(int? Id, string Name, bool IsArchived = false);
+public sealed record EntryParty(int Id, string Name, decimal Balance);
+public sealed record MoneyEntryRow(
+    int Id, DateTimeOffset At, int PartyId, string Party,
+    int CategoryId, string Category, decimal Amount, PaymentMethod Method, string Notes,
+    string? Receipt, long Revision, bool CanEdit, string? LockedReason)
+{
+    public int? PurchaseId { get; init; }
+    public int? StockLocationId { get; init; }
+    public string? StockLocationName { get; init; }
+    public bool IsVoided { get; init; }
+    public string? VoidReason { get; init; }
+}
+
+public sealed record MoneyEntryPage(
+    string Kind, DateOnly WorkingDate, DateOnly Date,
+    bool CanCreate, bool CanManageCategories, decimal Total, int Count,
+    IReadOnlyList<ExpenseCategoryOption> Categories, IReadOnlyList<EntryParty> Parties,
+    IReadOnlyList<MoneyEntryRow> Rows)
+{
+    public bool CanBackdate { get; init; }
+    public PageInfo? Pagination { get; init; }
+    public IReadOnlyList<Lookup> Locations { get; init; } = [];
+    public int? UserDefaultLocationId { get; init; }
+    public int? ResolvedCashLocationId { get; init; }
+    public decimal? BankBalance { get; init; }
+}
+
+public sealed record StockAdjustmentProduct(int Id, string Name, string? Barcode, string Unit, bool AllowFractionUnit, decimal Cost);
+
+public sealed class MarkDeliveredInput
+{
+    public Guid RequestId { get; set; } = Guid.NewGuid();
+    public int SaleId { get; set; }
+    public DateOnly? DeliveryDate { get; set; }
+    public bool SettleCodNow { get; set; }
+    public decimal? CodNetAmount { get; set; }
+    public int? BankAccountId { get; set; }
+    public string? Reference { get; set; }
+    public string? Notes { get; set; }
+}
+
+public sealed class ReturnDeliveryInput
+{
+    public Guid RequestId { get; set; } = Guid.NewGuid();
+    public int SaleId { get; set; }
+    public DateOnly? ReturnDate { get; set; }
+    public decimal RefundAmount { get; set; }
+    public PaymentMethod RefundMethod { get; set; } = PaymentMethod.BankTransfer;
+    public decimal CourierChargeExpense { get; set; }
+    public PaymentMethod CourierChargeMethod { get; set; } = PaymentMethod.BankTransfer;
+    public decimal CustomerFineAmount { get; set; }
+    public PaymentMethod FineMethod { get; set; } = PaymentMethod.BankTransfer;
+    public string? Reference { get; set; }
+    public string Notes { get; set; } = "";
+}
+
+public sealed record SupplierSalesRow(
+    int SupplierId, string SupplierName, int ProductsSoldDistinct, decimal UnitsSold,
+    decimal TotalRevenue, decimal TotalCost, decimal GrossProfit, decimal MarginPercent,
+    decimal CurrentStockUnits, decimal CurrentStockValue);
+
+public sealed record SupplierSalesPerformanceReportData(
+    DateOnly StartDate, DateOnly EndDate, int? LocationId,
+    decimal TotalRevenue, decimal TotalProfit, decimal TotalStockValue,
+    IReadOnlyList<Lookup> Locations, IReadOnlyList<SupplierSalesRow> Suppliers);
+
+public enum StockVelocityTier { Fast, Normal, Slow, Dead }
+
+public sealed record InventoryVelocityRow(
+    int ProductId, string ProductName, string? Barcode, string CategoryName, string SupplierName,
+    decimal QuantityOnHand, decimal CostPrice, decimal SellingPrice, decimal TiedUpCapital,
+    DateOnly? LastSoldDate, int DaysSinceLastSale, decimal UnitsSoldPeriod, StockVelocityTier Tier);
+
+public sealed record InventoryVelocityReportData(
+    int DaysThreshold, int? LocationId, int? CategoryId,
+    decimal TotalDeadStockCapital, int DeadStockItemsCount, int FastMoversCount,
+    IReadOnlyList<Lookup> Locations, IReadOnlyList<Lookup> Categories,
+    IReadOnlyList<InventoryVelocityRow> Items);
+
+public sealed record SalesTimelinePoint(DateOnly Date, decimal SalesRevenue, decimal GrossProfit, int OrdersCount);
+public sealed record SalesTimelineReportData(IReadOnlyList<SalesTimelinePoint> Points, int ClosedDaysExcludedCount = 0);
+
+public sealed record RolePermissionMatrixRow(
+    string PolicyName, string Title, string Description,
+    bool CashierGranted, bool SalesAssociateGranted, bool InventoryViewerGranted);
+
+public sealed record RolePermissionToggle(string RoleName, string PolicyName, bool Granted);
+public sealed record RolePermissionsUpdateRequest(List<RolePermissionToggle> Grants);

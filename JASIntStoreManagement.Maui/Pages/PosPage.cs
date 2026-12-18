@@ -139,6 +139,54 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
 
         UseEffect(() =>
         {
+            void OnShortcut(PosShortcutAction action)
+            {
+                switch (action)
+                {
+                    case PosShortcutAction.CustomerPicker:
+                        setPickerMode("customer");
+                        break;
+                    case PosShortcutAction.HoldBill:
+                        ParkCurrentBill(
+                            cart, heldTabs, tabCounter, requestId, customerId, customerSummary,
+                            discountText, discountPercent, payments, notes, requiresDelivery, deliveryChargeText,
+                            deliveryCourier, trackingNumber, originalSaleId,
+                            setHeldTabs, setTabCounter, () =>
+                            {
+                                updateCart(_ => []);
+                                setRequestId(Guid.NewGuid());
+                                setOriginalSaleId(null);
+                                setCustomerId(null);
+                                setCustomerSummary(null);
+                                setDiscountText("");
+                                setDiscountPercent(false);
+                                setPayments([new PosPaymentRow(PaymentMethod.Cash, "")]);
+                                setActivePayIdx(0);
+                                setNotes("");
+                                setRequiresDelivery(false);
+                                setDeliveryChargeText("");
+                                setDeliveryCourier("");
+                                setTrackingNumber("");
+                                setShowCheckoutSheet(false);
+                            }, setNotice, setError);
+                        break;
+                    case PosShortcutAction.Escape:
+                        setCompletedBill(null);
+                        setEditingLine(null);
+                        setShowCustomerModal(false);
+                        setShowDraftsModal(false);
+                        setShowReceiptLookupModal(false);
+                        setShowCheckoutSheet(false);
+                        setPickerMode(null);
+                        break;
+                }
+            }
+            KeyboardShortcutHelper.ShortcutTriggered += OnShortcut;
+            return () => KeyboardShortcutHelper.ShortcutTriggered -= OnShortcut;
+        }, cart.Count, heldTabs.Count, locationId);
+
+        UseEffect(() =>
+        {
             var cts = new CancellationTokenSource();
             _ = LoadInitialAsync(api, realtime, locationId, setOptions, setCategories, setDrawerBalance, setLocationId, setLoading, setError, cts.Token);
             return () => cts.Cancel();
@@ -148,21 +196,9 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
         {
             if (locationId <= 0) return () => { };
             var cts = new CancellationTokenSource();
-            _ = LoadCatalogAsync(api, locationId, search, categoryId, inStockOnly, sortBy, page, pageSize, setProducts, setTotalCount, setSearching, setError, cts.Token);
+            _ = LoadCatalogDebouncedAsync(api, locationId, search, categoryId, inStockOnly, sortBy, page, pageSize, setProducts, setTotalCount, setSearching, setError, cts.Token);
             return () => cts.Cancel();
         }, locationId, search, categoryId, inStockOnly, sortBy, page, pageSize, catalogTick);
-
-        UseEffect(() =>
-        {
-            if (completedBill is null)
-            {
-                setReceiptText(null);
-                return () => { };
-            }
-            var cts = new CancellationTokenSource();
-            _ = LoadThermalReceiptAsync(printService, completedBill.Id, receiptWidthMm, setReceiptText, setReceiptLoading, cts.Token);
-            return () => cts.Cancel();
-        }, completedBill, receiptWidthMm);
 
         var subtotal = UseMemo(() => cart.Sum(l => l.LineTotal), cart);
         var discount = UseMemo(() =>
@@ -184,8 +220,8 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
         var changeDue = Math.Max(0m, tendered - total);
         var balanceDue = Math.Max(0m, total - tendered);
 
-        var locationOpen = options?.OpenLocationIds.Contains(locationId) == true;
         var locationName = options?.Locations.FirstOrDefault(l => l.Id == locationId)?.Name ?? "Select Branch";
+        var locationOpen = locationId > 0;
         var customerName = customerSummary?.Name ?? options?.Customers.FirstOrDefault(c => c.Id == customerId)?.Name ?? "Walk-in Customer";
         var customerBal = customerSummary?.Balance ?? options?.Customers.FirstOrDefault(c => c.Id == customerId)?.Balance ?? 0m;
         var categoryName = categoryId is null ? "All Categories" : categories.FirstOrDefault(c => c.Id == categoryId)?.Name ?? "Category";
@@ -330,18 +366,21 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
                     .GridRowSpan(3)
                 : (VisualNode)BoxView().HeightRequest(0),
 
-            // Completed Bill / Thermal Receipt Modal
+            // Completed Bill / Server Invoice Modal
             completedBill is not null
-                ? RenderBillModal(
-                    completedBill, currency, receiptWidthMm, receiptText, receiptLoading,
-                    setReceiptWidthMm,
-                    () => _ = CopyReceiptAsync(printService, receiptText, setNotice, setError),
-                    () => _ = ShareReceiptAsync(printService, completedBill.Number, receiptText, setError),
-                    () => StartExchangeFromBill(
-                        completedBill, options, setOriginalSaleId, setCustomerId, setCustomerSummary,
+                ? new BillViewerModal(
+                    completedBill.Id,
+                    currency,
+                    () => setCompletedBill(null),
+                    _ =>
+                    {
+                        setOptionsTick(optionsTick + 1);
+                        setCatalogTick(catalogTick + 1);
+                    },
+                    bill => StartExchangeFromBill(
+                        bill, options, setOriginalSaleId, setCustomerId, setCustomerSummary,
                         updateCart, setCompletedBill, setNotice),
-                    () => setCompletedBill(null))
-                    .GridRowSpan(3)
+                    isCompact).GridRowSpan(3)
                 : (VisualNode)BoxView().HeightRequest(0),
 
             // Receipt Lookup Modal
@@ -413,13 +452,13 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
             ? PosUi.Pill("● Live", PosColors.SuccessSoft, PosColors.SuccessText, PosColors.SuccessBorder)
             : PosUi.Pill(liveState == RealtimeConnectionState.Reconnecting ? "○ Syncing" : "○ Offline", PosColors.WarningSoft, PosColors.WarningText);
 
-        var drawerText = locationOpen
-            ? (drawerBalance.HasValue ? $"Drawer Open · {PosFormat.Money(drawerBalance.Value, currency)}" : "Drawer Open")
-            : "Drawer Closed";
+        var drawerText = drawerBalance.HasValue
+            ? $"Cash Book · {PosFormat.Money(drawerBalance.Value, currency)}"
+            : "Continuous Drawer";
 
         var controls = HStack(
             PosUi.ChipButton($"📍 {locationName}", true, onPickLocation),
-            PosUi.Pill(drawerText, locationOpen ? PosColors.SuccessSoft : PosColors.DangerSoft, locationOpen ? PosColors.SuccessText : PosColors.DangerText),
+            PosUi.Pill(drawerText, PosColors.InfoSoft, PosColors.InfoText),
             liveBadge,
             PosUi.SecondaryButton(cartCount > 0 ? $"Hold Bill ({cartCount})" : "+ Hold", onParkBill, cartCount > 0),
             PosUi.SecondaryButton($"Drafts ({serverDraftCount})", onOpenDrafts),
@@ -611,6 +650,9 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
             padding: new Thickness(10),
             background: inCartQty > 0 ? PosColors.PrimarySoft : PosColors.Surface,
             stroke: inCartQty > 0 ? PosColors.PrimaryBorder : PosColors.Border
+        ).WithContextMenu(
+            new PosContextAction($"Add {item.Name} to Cart", () => onSelect(item)),
+            new PosContextAction("Add 5 Units", () => { for (var k = 0; k < 5; k++) onSelect(item); })
         );
     }
 
@@ -892,9 +934,9 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
                             PosUi.SecondaryButton("Draft", onSaveDraft, cart.Count > 0 && !submitting).GridColumn(0),
                             PosUi.SecondaryButton("Clear", onClearCart, cart.Count > 0 && !submitting).GridColumn(1).Margin(6, 0),
                             PosUi.PrimaryButton(
-                                submitting ? "Processing…" : (locationOpen ? "Complete Sale" : "Drawer Closed"),
+                                submitting ? "Processing…" : "Complete Sale",
                                 onCompleteSale,
-                                cart.Count > 0 && locationOpen && !submitting,
+                                cart.Count > 0 && !submitting,
                                 PosColors.Success).GridColumn(2)
                         }.Rows("Auto").Columns("Auto,Auto,*")
                     }.Spacing(8)
@@ -960,7 +1002,13 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
         .Stroke(PosColors.Border)
         .StrokeThickness(1)
         .BackgroundColor(PosColors.SurfaceMuted)
-        .Padding(8, 6);
+        .Padding(8, 6)
+        .WithContextMenu(
+            new PosContextAction("+1 Quantity", () => onAdjustQty(1)),
+            new PosContextAction("-1 Quantity", () => onAdjustQty(-1)),
+            new PosContextAction("Edit Price / Qty / Discount", onEdit),
+            PosContextAction.Separator,
+            new PosContextAction("Remove Line", onRemove));
 
     private static VisualNode RenderTouchNumpad(Action<string> onKey)
     {
@@ -1209,10 +1257,10 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
                 "Select Selling Location",
                 (options?.Locations ?? []).Select(l => new PickerOption(
                     l.Id, l.Name,
-                    options?.OpenLocationIds.Contains(l.Id) == true ? "Cash drawer OPEN" : "Cash drawer CLOSED",
-                    options?.OpenLocationIds.Contains(l.Id) == true ? "Open" : "Closed",
-                    options?.OpenLocationIds.Contains(l.Id) == true ? PosColors.SuccessSoft : PosColors.DangerSoft,
-                    options?.OpenLocationIds.Contains(l.Id) == true ? PosColors.SuccessText : PosColors.DangerText)).ToArray(),
+                    "Continuous Cash Drawer",
+                    "Active",
+                    PosColors.SuccessSoft,
+                    PosColors.SuccessText)).ToArray(),
                 locationId, opt => { if (opt is not null) onLocationSelected(opt.Id); }, onClose),
             "customer" => new SearchablePickerModal(
                 "Select Customer", [], customerId, opt => onCustomerSelected(opt?.Id, opt), onClose,
@@ -1519,7 +1567,7 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
         finally { setLoading(false); }
     }
 
-    private static async Task LoadCatalogAsync(
+    private static async Task LoadCatalogDebouncedAsync(
         PosApiClient api,
         int locationId,
         string search,
@@ -1537,52 +1585,20 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
         setSearching(true);
         try
         {
-            var res = await api.GetSalesCatalogAsync(locationId, search, categoryId, inStockOnly, sort, page, pageSize, ct);
-            setProducts(res.Items);
-            setTotalCount(res.Pagination.Total);
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                await Task.Delay(180, ct).ConfigureAwait(false);
+            }
+            var res = await api.GetSalesCatalogAsync(locationId, search, categoryId, inStockOnly, sort, page, pageSize, ct).ConfigureAwait(false);
+            if (!ct.IsCancellationRequested)
+            {
+                setProducts(res.Items);
+                setTotalCount(res.Pagination.Total);
+            }
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { setError(ex.Message); }
-        finally { setSearching(false); }
-    }
-
-    private static async Task LoadThermalReceiptAsync(
-        ReceiptPrintService printService,
-        int billId,
-        int widthMm,
-        Action<string?> setReceiptText,
-        Action<bool> setReceiptLoading,
-        CancellationToken ct)
-    {
-        setReceiptLoading(true);
-        try
-        {
-            var res = await printService.LoadThermalTextAsync(billId, widthMm, ct);
-            setReceiptText(res.Text);
-        }
-        catch { setReceiptText(null); }
-        finally { setReceiptLoading(false); }
-    }
-
-    private static async Task CopyReceiptAsync(ReceiptPrintService printService, string? text, Action<string?> setNotice, Action<string?> setError)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return;
-        try
-        {
-            await printService.CopyReceiptAsync(text);
-            setNotice("Thermal receipt copied to clipboard.");
-        }
-        catch (Exception ex) { setError(ex.Message); }
-    }
-
-    private static async Task ShareReceiptAsync(ReceiptPrintService printService, string number, string? text, Action<string?> setError)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return;
-        try
-        {
-            await printService.ShareReceiptAsync(number, text);
-        }
-        catch (Exception ex) { setError(ex.Message); }
+        catch (Exception ex) { if (!ct.IsCancellationRequested) setError(ex.Message); }
+        finally { if (!ct.IsCancellationRequested) setSearching(false); }
     }
 
     private static async Task QuickBarcodeScanAsync(

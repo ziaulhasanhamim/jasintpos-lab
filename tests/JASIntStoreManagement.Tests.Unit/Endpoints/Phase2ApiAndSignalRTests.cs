@@ -50,6 +50,7 @@ public class Phase2ApiAndSignalRTests
         await endpoints.Contains("/api/auth/change-password").Should().BeTrue();
         await endpoints.Contains("/api/auth/working-date").Should().BeTrue();
         await endpoints.Contains("/api/sales/bill/{id:int}/receipt-text").Should().BeTrue();
+        await endpoints.Contains("/api/sales/bill/{id:int}/invoice-html").Should().BeTrue();
         await endpoints.Contains("/api/inventory/transfers").Should().BeTrue();
         await endpoints.Contains("/api/inventory/stock-takes").Should().BeTrue();
         await endpoints.Contains("/api/inventory/locations").Should().BeTrue();
@@ -106,6 +107,40 @@ public class Phase2ApiAndSignalRTests
         await sent[3].Method.Should().BeEqualTo("DraftsChanged");
         await sent[4].Method.Should().BeEqualTo("CatalogChanged");
         await sent[5].Method.Should().BeEqualTo("DeliveryCleared");
+    }
+
+    [Test]
+    public async Task FormatInvoiceHtml_RendersA4AndThermalInvoicesWithEscaping()
+    {
+        var bill = new JASIntStoreManagement.Client.DTOs.SaleBill(
+            42,
+            "INV-2026-0042",
+            DateTimeOffset.UtcNow,
+            "Walk-in <VIP>",
+            "Main Branch",
+            "Cashier1",
+            [new JASIntStoreManagement.Client.DTOs.BillLine("USB-C Cable", "DEMO-1", "piece", 2m, 300m, 600m)],
+            600m,
+            50m,
+            550m,
+            550m,
+            600m,
+            "Test note");
+        var settings = new JASIntStoreManagement.Client.DTOs.AppCustomizationSettings
+        {
+            StoreName = "JAS POS",
+            CurrencyCode = "BDT",
+            InvoiceFooter = "No cash refunds"
+        };
+
+        var a4 = SalesEndpoints.FormatInvoiceHtml(bill, settings, thermal: false);
+        var thermal = SalesEndpoints.FormatInvoiceHtml(bill, settings, thermal: true);
+
+        await a4.Contains("INV-2026-0042").Should().BeTrue();
+        await a4.Contains("Walk-in &lt;VIP&gt;").Should().BeTrue();
+        await a4.Contains("860px").Should().BeTrue();
+        await thermal.Contains("80mm").Should().BeTrue();
+        await thermal.Contains("No cash refunds").Should().BeTrue();
     }
 
     private sealed class RecordingClientProxy(List<(string Method, object?[] Args)> sent) : IClientProxy

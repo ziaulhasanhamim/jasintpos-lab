@@ -5,6 +5,11 @@ namespace JASIntStoreManagement.Maui.Services;
 
 public sealed class ReceiptPrintService(PosApiClient api)
 {
+    public async Task<string> LoadInvoiceHtmlAsync(int billId, string format = "a4", CancellationToken ct = default)
+    {
+        return await api.GetBillInvoiceHtmlAsync(billId, format, ct);
+    }
+
     public async Task<ReceiptTextResponse> LoadThermalTextAsync(int billId, int widthMm = 80, CancellationToken ct = default)
     {
         var resp = await api.GetReceiptTextAsync(billId, widthMm, ct);
@@ -16,6 +21,18 @@ public sealed class ReceiptPrintService(PosApiClient api)
         await Clipboard.Default.SetTextAsync(text);
     }
 
+    public async Task OpenHtmlInBrowserAsync(string receiptNumber, string html)
+    {
+        var safeName = string.Concat(receiptNumber.Select(c => char.IsLetterOrDigit(c) || c == '-' ? c : '_'));
+        var file = Path.Combine(FileSystem.CacheDirectory, $"Invoice_{safeName}.html");
+        await File.WriteAllTextAsync(file, html);
+        await Launcher.Default.OpenAsync(new OpenFileRequest
+        {
+            Title = $"Invoice {receiptNumber}",
+            File = new ReadOnlyFile(file)
+        });
+    }
+
     public async Task ShareReceiptAsync(string receiptNumber, string text)
     {
         var safeName = string.Concat(receiptNumber.Select(c => char.IsLetterOrDigit(c) || c == '-' ? c : '_'));
@@ -24,6 +41,17 @@ public sealed class ReceiptPrintService(PosApiClient api)
         await Share.Default.RequestAsync(new ShareFileRequest
         {
             Title = $"Receipt {receiptNumber}",
+            File = new ShareFile(file)
+        });
+    }
+
+    public async Task ShareBinaryFileAsync(string filename, byte[] bytes, string title)
+    {
+        var file = Path.Combine(FileSystem.CacheDirectory, filename);
+        await File.WriteAllBytesAsync(file, bytes);
+        await Share.Default.RequestAsync(new ShareFileRequest
+        {
+            Title = title,
             File = new ShareFile(file)
         });
     }

@@ -86,6 +86,17 @@ public sealed class AppRootPage : HookComponent
         return ContentPage(
             body
         )
+        .OnLoaded((sender, _) =>
+        {
+            if (sender is MauiControls.ContentPage cp)
+            {
+                ConfigureDesktopMenuBar(
+                    cp, api, realtime, user, isCompact, sidebarCollapsed,
+                    () => setSidebarCollapsed(!sidebarCollapsed),
+                    (nav, sub) => NavigateTo(nav, sub, setActiveNav, setSubSection, setShowMoreSheet),
+                    () => setUser(null));
+            }
+        })
         .OnSizeChanged((sender, _) =>
         {
             if (sender is Microsoft.Maui.Controls.VisualElement element && element.Width > 0)
@@ -98,6 +109,86 @@ public sealed class AppRootPage : HookComponent
             }
         })
         .BackgroundColor(PosColors.Background);
+    }
+
+    private static void ConfigureDesktopMenuBar(
+        MauiControls.ContentPage cp,
+        PosApiClient api,
+        PosRealtimeClient realtime,
+        AuthUserResponse? user,
+        bool isCompact,
+        bool sidebarCollapsed,
+        Action onToggleSidebar,
+        Action<string, string?> onNavigate,
+        Action onSignedOut)
+    {
+        if (isCompact) return;
+        cp.MenuBarItems.Clear();
+
+        var fileMenu = new MauiControls.MenuBarItem { Text = "File" };
+        if (user is not null && user.HasPolicy(PosPolicies.MakeSales))
+        {
+            var newSale = new MauiControls.MenuFlyoutItem { Text = "Open POS Register" };
+            newSale.Clicked += (_, _) => onNavigate("pos", null);
+            fileMenu.Add(newSale);
+        }
+        var reconnect = new MauiControls.MenuFlyoutItem { Text = "Reconnect Live Sync" };
+        reconnect.Clicked += (_, _) => _ = realtime.ConnectAsync();
+        fileMenu.Add(reconnect);
+        if (user is not null)
+        {
+            fileMenu.Add(new MauiControls.MenuFlyoutSeparator());
+            var signOut = new MauiControls.MenuFlyoutItem { Text = $"Sign Out ({user.Username})" };
+            signOut.Clicked += (_, _) =>
+            {
+                _ = api.LogoutAsync();
+                _ = realtime.DisconnectAsync();
+                onSignedOut();
+            };
+            fileMenu.Add(signOut);
+        }
+        cp.MenuBarItems.Add(fileMenu);
+
+        if (user is not null)
+        {
+            var navMenu = new MauiControls.MenuBarItem { Text = "Navigate" };
+            foreach (var item in BuildNavItems(user))
+            {
+                var cap = item;
+                var mi = new MauiControls.MenuFlyoutItem { Text = cap.Label };
+                mi.Clicked += (_, _) => onNavigate(cap.Key, null);
+                navMenu.Add(mi);
+            }
+            cp.MenuBarItems.Add(navMenu);
+
+            if (user.HasPolicy(PosPolicies.MakeSales))
+            {
+                var posMenu = new MauiControls.MenuBarItem { Text = "POS" };
+                var searchMi = new MauiControls.MenuFlyoutItem { Text = "Focus Search / Barcode" };
+                searchMi.Clicked += (_, _) => { onNavigate("pos", null); KeyboardShortcutHelper.Trigger(PosShortcutAction.FocusSearch); };
+                var custMi = new MauiControls.MenuFlyoutItem { Text = "Select Customer" };
+                custMi.Clicked += (_, _) => { onNavigate("pos", null); KeyboardShortcutHelper.Trigger(PosShortcutAction.CustomerPicker); };
+                var holdMi = new MauiControls.MenuFlyoutItem { Text = "Hold Current Bill" };
+                holdMi.Clicked += (_, _) => { onNavigate("pos", null); KeyboardShortcutHelper.Trigger(PosShortcutAction.HoldBill); };
+                var payMi = new MauiControls.MenuFlyoutItem { Text = "Complete Sale" };
+                payMi.Clicked += (_, _) => { onNavigate("pos", null); KeyboardShortcutHelper.Trigger(PosShortcutAction.CompleteSale); };
+                posMenu.Add(searchMi);
+                posMenu.Add(custMi);
+                posMenu.Add(holdMi);
+                posMenu.Add(new MauiControls.MenuFlyoutSeparator());
+                posMenu.Add(payMi);
+                cp.MenuBarItems.Add(posMenu);
+            }
+        }
+
+        var viewMenu = new MauiControls.MenuBarItem { Text = "View" };
+        var themeMi = new MauiControls.MenuFlyoutItem { Text = PosColors.IsDark ? "Switch to Light Theme" : "Switch to Dark Theme" };
+        themeMi.Clicked += (_, _) => PosColors.ToggleTheme();
+        var sideMi = new MauiControls.MenuFlyoutItem { Text = sidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar" };
+        sideMi.Clicked += (_, _) => onToggleSidebar();
+        viewMenu.Add(themeMi);
+        viewMenu.Add(sideMi);
+        cp.MenuBarItems.Add(viewMenu);
     }
 
     private static void NavigateTo(
@@ -319,7 +410,18 @@ public sealed class AppRootPage : HookComponent
         return Grid("*", $"{sideWidth},*",
             sidebar.GridColumn(0),
             pageContent.GridColumn(1)
-        );
+        )
+        .OnLoaded((sender, _) =>
+        {
+            if (sender is MauiControls.VisualElement ve && ve.Parent is MauiControls.ContentPage cp)
+            {
+                ConfigureDesktopMenuBar(
+                    cp,
+                    Services.GetRequiredService<PosApiClient>(),
+                    Services.GetRequiredService<PosRealtimeClient>(),
+                    user, isCompact, sidebarCollapsed, onToggleSidebar, onNavigate, () => setUser(null));
+            }
+        });
     }
 
     private static VisualNode RenderMoreLauncher(

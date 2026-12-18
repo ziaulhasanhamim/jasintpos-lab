@@ -14,8 +14,9 @@ public sealed class LoginPage(Action<AuthUserResponse> onSignedIn) : HookCompone
     {
         var api = Services.GetRequiredService<PosApiClient>();
 
-        var (username, setUsername) = UseState("");
+        var (username, setUsername) = UseState(api.SavedUsername);
         var (password, setPassword) = UseState("");
+        var (rememberMe, setRememberMe) = UseState(true);
         var (serverUrl, setServerUrl) = UseState(api.BaseUrl);
         var (showServer, setShowServer) = UseState(
             DeviceInfo.Platform == DevicePlatform.Android && api.BaseUrl.Contains("10.0.2.2", StringComparison.Ordinal));
@@ -23,7 +24,7 @@ public sealed class LoginPage(Action<AuthUserResponse> onSignedIn) : HookCompone
         var (error, setError) = UseState<string?>(null);
 
         void TriggerSignIn() =>
-            _ = SignInAsync(api, username, password, serverUrl, busy, setBusy, setError, setPassword);
+            _ = SignInAsync(api, username, password, serverUrl, rememberMe, busy, setBusy, setError, setPassword);
 
         return ScrollView(
             VStack(
@@ -76,6 +77,10 @@ public sealed class LoginPage(Action<AuthUserResponse> onSignedIn) : HookCompone
                         PosUi.InputField("Username", username, setUsername, "e.g. admin or cashier"),
                         PosUi.InputField("Password", password, setPassword, "Enter your password", isPassword: true, onCompleted: TriggerSignIn),
 
+                        HStack(
+                            PosUi.ChipButton(rememberMe ? "✓ Keep me signed in" : "Keep me signed in", rememberMe, () => setRememberMe(!rememberMe))
+                        ),
+
                         VStack(
                             HStack(
                                 Label($"Server: {serverUrl}")
@@ -116,6 +121,7 @@ public sealed class LoginPage(Action<AuthUserResponse> onSignedIn) : HookCompone
                 .Padding(28)
                 .MaximumWidthRequest(440)
                 .HCenter()
+                .AnimateEnter(12, 200)
             )
             .VCenter()
             .Padding(20, 32)
@@ -128,6 +134,7 @@ public sealed class LoginPage(Action<AuthUserResponse> onSignedIn) : HookCompone
         string username,
         string password,
         string serverUrl,
+        bool rememberMe,
         bool busy,
         Action<bool> setBusy,
         Action<string?> setError,
@@ -145,7 +152,7 @@ public sealed class LoginPage(Action<AuthUserResponse> onSignedIn) : HookCompone
         try
         {
             api.SetBaseUrl(serverUrl);
-            var user = await api.LoginAsync(username.Trim(), password, rememberMe: true);
+            var user = await api.LoginAsync(username.Trim(), password, rememberMe: rememberMe);
             setPassword("");
             onSignedIn(user);
         }

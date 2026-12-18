@@ -16,8 +16,22 @@ public sealed class ReportsPage(AuthUserResponse user, string initialTab = "sale
 
         var (tab, setTab) = UseState(string.IsNullOrWhiteSpace(initialTab) ? "sales" : initialTab);
         var (period, setPeriod) = UseState("today");
+        var (customStart, setCustomStart) = UseState<DateOnly?>(null);
+        var (customEnd, setCustomEnd) = UseState<DateOnly?>(null);
         var (search, setSearch) = UseState("");
+        var (sortBy, setSortBy) = UseState("date_desc");
         var (page, setPage) = UseState(1);
+
+        var (locations, setLocations) = UseState<IReadOnlyList<Lookup>>([]);
+        var (categories, setCategories) = UseState<IReadOnlyList<Lookup>>([]);
+        var (suppliers, setSuppliers) = UseState<IReadOnlyList<Lookup>>([]);
+        var (locationId, setLocationId) = UseState<int?>(null);
+        var (categoryId, setCategoryId) = UseState<int?>(null);
+        var (supplierId, setSupplierId) = UseState<int?>(null);
+        var (pickerMode, setPickerMode) = UseState<string?>(null);
+
+        var (analyticsSub, setAnalyticsSub) = UseState("categories");
+        var (stmtAccount, setStmtAccount) = UseState("cash");
 
         var (salesReport, setSalesReport) = UseState<ReportPage?>(null);
         var (profitReport, setProfitReport) = UseState<ProfitReport?>(null);
@@ -25,10 +39,14 @@ public sealed class ReportsPage(AuthUserResponse user, string initialTab = "sale
         var (receivingReport, setReceivingReport) = UseState<ReceivingActivityReport?>(null);
         var (expenseReport, setExpenseReport) = UseState<ExpenseReportDto?>(null);
         var (lossReport, setLossReport) = UseState<StockLossReportPage?>(null);
+        var (statementReport, setStatementReport) = UseState<BalanceStatement?>(null);
         var (catAnalytics, setCatAnalytics) = UseState<CategoryPerformanceReportData?>(null);
+        var (supAnalytics, setSupAnalytics) = UseState<SupplierSalesPerformanceReportData?>(null);
+        var (velAnalytics, setVelAnalytics) = UseState<InventoryVelocityReportData?>(null);
+        var (timelineAnalytics, setTimelineAnalytics) = UseState<SalesTimelineReportData?>(null);
 
-        var (selectedBill, setSelectedBill) = UseState<SaleBill?>(null);
-        var (voidReason, setVoidReason) = UseState("");
+        var (selectedBillId, setSelectedBillId) = UseState<int?>(null);
+        var (billFormat, setBillFormat) = UseState("a4");
         var (loading, setLoading) = UseState(true);
         var (error, setError) = UseState<string?>(null);
         var (notice, setNotice) = UseState<string?>(null);
@@ -37,24 +55,38 @@ public sealed class ReportsPage(AuthUserResponse user, string initialTab = "sale
         UseEffect(() =>
         {
             var cts = new CancellationTokenSource();
-            _ = LoadReportAsync(
-                api, tab, period, search, page,
-                setSalesReport, setProfitReport, setProductsReport, setReceivingReport,
-                setExpenseReport, setLossReport, setCatAnalytics, setLoading, setError, cts.Token);
+            _ = LoadLookupsAsync(api, setLocations, setCategories, setSuppliers, cts.Token);
             return () => cts.Cancel();
-        }, tab, period, search, page, tick);
+        }, 0);
+
+        UseEffect(() =>
+        {
+            var cts = new CancellationTokenSource();
+            _ = LoadReportAsync(
+                api, tab, analyticsSub, stmtAccount, period, customStart, customEnd,
+                locationId, categoryId, supplierId, search, sortBy, page,
+                setSalesReport, setProfitReport, setProductsReport, setReceivingReport,
+                setExpenseReport, setLossReport, setStatementReport,
+                setCatAnalytics, setSupAnalytics, setVelAnalytics, setTimelineAnalytics,
+                setLoading, setError, cts.Token);
+            return () => cts.Cancel();
+        }, tab, analyticsSub, stmtAccount, period, customStart, customEnd, locationId, categoryId, supplierId, search, sortBy, page, tick);
 
         var padH = isCompact ? 14 : 20;
+        var locLabel = locationId is null ? "All Branches" : locations.FirstOrDefault(l => l.Id == locationId)?.Name ?? "Branch";
+        var catLabel = categoryId is null ? "All Categories" : categories.FirstOrDefault(c => c.Id == categoryId)?.Name ?? "Category";
+        var supLabel = supplierId is null ? "All Suppliers" : suppliers.FirstOrDefault(s => s.Id == supplierId)?.Name ?? "Supplier";
 
         return Grid("Auto,Auto,*", "*",
             VStack(
                 Grid("Auto", "*,Auto",
                     VStack(
-                        Label("Business Reports").FontSize(22).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
-                        Label("Sales, profit & loss, products, receiving, expenses, stock loss & analytics.").FontSize(12).TextColor(PosColors.TextSecondary)
+                        Label("Business Reports & Analytics").FontSize(22).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                        Label("Full web reporting: date ranges, branch/category/supplier filters, statements & server bills.")
+                            .FontSize(12).TextColor(PosColors.TextSecondary)
                     ).GridColumn(0),
                     HStack(
-                        PosUi.SecondaryButton("Export CSV", () => _ = ExportCsvAsync(api, printService, tab, period, setError, setNotice)),
+                        PosUi.SecondaryButton("Export CSV", () => _ = ExportCsvAsync(api, printService, tab, period, customStart, customEnd, locationId, search, sortBy, setError, setNotice)),
                         PosUi.SecondaryButton("Refresh", () => setTick(tick + 1), !loading)
                     ).Spacing(6).GridColumn(1)
                 ),
@@ -66,15 +98,28 @@ public sealed class ReportsPage(AuthUserResponse user, string initialTab = "sale
                         PosUi.ChipButton("Receiving", tab == "receiving", () => { setTab("receiving"); setPage(1); }),
                         user.HasPolicy(PosPolicies.ViewFinancialReports) ? PosUi.ChipButton("Expenses", tab == "expenses", () => setTab("expenses")) : BoxView().WidthRequest(0),
                         user.HasPolicy(PosPolicies.ViewFinancialReports) ? PosUi.ChipButton("Stock Loss", tab == "loss", () => { setTab("loss"); setPage(1); }) : BoxView().WidthRequest(0),
+                        user.HasPolicy(PosPolicies.ViewFinancialReports) ? PosUi.ChipButton("Statements", tab == "statements", () => { setTab("statements"); setPage(1); }) : BoxView().WidthRequest(0),
                         user.HasPolicy(PosPolicies.ViewFinancialReports) ? PosUi.ChipButton("Analytics", tab == "analytics", () => setTab("analytics")) : BoxView().WidthRequest(0)
                     ).Spacing(6)
                 ).Orientation(ScrollOrientation.Horizontal),
-                HStack(
-                    PosUi.ChipButton("Today", period == "today", () => { setPeriod("today"); setPage(1); }),
-                    PosUi.ChipButton("Week", period == "week", () => { setPeriod("week"); setPage(1); }),
-                    PosUi.ChipButton("Month", period == "month", () => { setPeriod("month"); setPage(1); }),
-                    PosUi.SearchInput(search, v => { setSearch(v); setPage(1); }, "Filter report…").WidthRequest(isCompact ? 160 : 260)
-                ).Spacing(6)
+
+                DateFilterBar.Render(period, customStart, customEnd, (nextPeriod, s, e) =>
+                {
+                    setPeriod(nextPeriod);
+                    setCustomStart(s);
+                    setCustomEnd(e);
+                    setPage(1);
+                }),
+
+                ScrollView(
+                    HStack(
+                        PosUi.SearchInput(search, v => { setSearch(v); setPage(1); }, "Search invoice, item, party…").WidthRequest(isCompact ? 170 : 240),
+                        PosUi.ChipButton($"📍 {locLabel}", locationId.HasValue, () => setPickerMode("location")),
+                        PosUi.ChipButton($"Tag: {catLabel}", categoryId.HasValue, () => setPickerMode("category")),
+                        PosUi.ChipButton($"Sup: {supLabel}", supplierId.HasValue, () => setPickerMode("supplier")),
+                        PosUi.ChipButton($"Sort: {SortLabel(sortBy)}", sortBy != "date_desc", () => setPickerMode("sort"))
+                    ).Spacing(6)
+                ).Orientation(ScrollOrientation.Horizontal)
             ).Spacing(8).GridRow(0).Margin(padH, 12, padH, 8),
 
             (error is not null || notice is not null)
@@ -93,33 +138,45 @@ public sealed class ReportsPage(AuthUserResponse user, string initialTab = "sale
                         "products" => RenderProductSales(productsReport, currency, page, setPage, isCompact),
                         "receiving" => RenderReceiving(receivingReport, currency, page, setPage, isCompact),
                         "expenses" => RenderExpenseReport(expenseReport, currency),
-                        "loss" => RenderStockLoss(lossReport, currency),
-                        "analytics" => RenderCategoryAnalytics(catAnalytics, currency),
-                        _ => RenderSales(salesReport, currency, page, setPage, isCompact, id => _ = OpenBillAsync(api, id, setSelectedBill, setError))
+                        "loss" => RenderStockLoss(lossReport, currency, page, setPage, isCompact),
+                        "statements" => RenderStatement(statementReport, stmtAccount, currency, page, acc => { setStmtAccount(acc); setPage(1); }, setPage, isCompact),
+                        "analytics" => RenderAnalytics(analyticsSub, setAnalyticsSub, catAnalytics, supAnalytics, velAnalytics, timelineAnalytics, currency),
+                        _ => RenderSales(salesReport, currency, page, setPage, isCompact, (id, fmt) => { setBillFormat(fmt); setSelectedBillId(id); })
                     }
             ).GridRow(2).Margin(padH, 0, padH, 14),
 
-            selectedBill is not null
-                ? PosUi.ModalOverlay(RenderBillDetail(
-                    selectedBill, currency, voidReason, setVoidReason,
-                    () => _ = VoidBillAsync(api, selectedBill, voidReason, setSelectedBill, setVoidReason, setNotice, setError, setTick, tick),
-                    () => _ = ShareBillAsync(printService, selectedBill.Id, selectedBill.Number, setError)),
-                    () => setSelectedBill(null), $"Invoice {selectedBill.Number}", isCompact).GridRowSpan(3)
-                : (VisualNode)BoxView().HeightRequest(0)
+            selectedBillId.HasValue
+                ? new BillViewerModal(
+                    selectedBillId.Value,
+                    currency,
+                    () => setSelectedBillId(null),
+                    _ => setTick(tick + 1),
+                    isCompact: isCompact,
+                    initialFormat: billFormat).GridRowSpan(3)
+                : (VisualNode)BoxView().HeightRequest(0),
+
+            RenderPickerOverlay(
+                pickerMode, locations, categories, suppliers, locationId, categoryId, supplierId, sortBy,
+                v => { setLocationId(v); setPage(1); },
+                v => { setCategoryId(v); setPage(1); },
+                v => { setSupplierId(v); setPage(1); },
+                v => { setSortBy(v); setPage(1); },
+                () => setPickerMode(null))
+                .GridRowSpan(3)
         );
     }
 
-    private static VisualNode RenderSales(ReportPage? r, string currency, int page, Action<int> setPage, bool isCompact, Action<int> onOpenBill)
+    private static VisualNode RenderSales(ReportPage? r, string currency, int page, Action<int> setPage, bool isCompact, Action<int, string> onOpenBill)
     {
-        if (r is null || r.Rows.Count == 0) return PosUi.EmptyCard("No sales in this period", "Change period or search filters.");
+        if (r is null || r.Rows.Count == 0) return PosUi.EmptyCard("No sales in this period", "Change dates, branch, or search filters.");
         var stack = new MauiReactor.VStack
         {
             new MauiReactor.Grid
             {
-                PosUi.KpiCard("Sales Total", PosFormat.Money(r.Total, currency), $"{r.Count} invoices · Paid {PosFormat.Money(r.Paid, currency)}", null, PosColors.Primary, PosColors.PrimarySoft).GridColumn(0).Margin(0, 0, 6, 0),
+                PosUi.KpiCard("Sales Total", PosFormat.Money(r.Total, currency), $"{r.Count} invoices · Paid {PosFormat.Money(r.Paid, currency)}", $"{r.Range.Start:MM-dd}→{r.Range.End:MM-dd}", PosColors.Primary, PosColors.PrimarySoft).GridColumn(0).Margin(0, 0, 6, 0),
                 PosUi.KpiCard("Gross Profit", r.Profit.HasValue ? PosFormat.Money(r.Profit.Value, currency) : "—", r.Cost.HasValue ? $"COGS: {PosFormat.Money(r.Cost.Value, currency)}" : "Permission hidden", null, PosColors.Success, PosColors.SuccessSoft).GridColumn(1).Margin(6, 0, 0, 0)
             }.Rows("Auto").Columns("*,*")
-        }.Spacing(8);
+        }.Spacing(8).AnimateEnter(6, 150);
 
         foreach (var row in r.Rows)
         {
@@ -132,7 +189,11 @@ public sealed class ReportsPage(AuthUserResponse user, string initialTab = "sale
                     new MauiReactor.Label($"{cap.At.ToLocalTime():yyyy-MM-dd HH:mm} · Paid {PosFormat.Money(cap.Paid, currency)}").FontSize(11).TextColor(PosColors.TextMuted)
                 }.GridColumn(0),
                 PosUi.Pill(PosFormat.Money(cap.Total, currency), PosColors.PrimarySoft, PosColors.Primary).GridColumn(1)
-            }.Rows("Auto").Columns("*,Auto"), () => onOpenBill(cap.Id), padding: new Thickness(12)));
+            }.Rows("Auto").Columns("*,Auto"), () => onOpenBill(cap.Id, "a4"), padding: new Thickness(12))
+            .WithContextMenu(
+                new PosContextAction("View Full A4 Invoice (HTML)", () => onOpenBill(cap.Id, "a4")),
+                new PosContextAction("View 80mm Thermal Receipt", () => onOpenBill(cap.Id, "thermal")),
+                new PosContextAction("View Plain Text Receipt", () => onOpenBill(cap.Id, "text80"))));
         }
         stack.Add(PosUi.PaginationBar(page, 30, r.Count, setPage, isCompact: isCompact));
         return stack;
@@ -151,7 +212,7 @@ public sealed class ReportsPage(AuthUserResponse user, string initialTab = "sale
                 new MauiReactor.Label($"Expenses: {PosFormat.Money(p.Expenses, currency)} · Salaries: {PosFormat.Money(p.Salaries, currency)}").FontSize(12).TextColor(PosColors.TextSecondary),
                 new MauiReactor.Label($"Servicing Profit: {PosFormat.Money(p.ServicingProfit, currency)} · Stock Variance: {PosFormat.Money(p.StockVariance, currency)}").FontSize(12).TextColor(PosColors.SuccessText)
             }.Spacing(4))
-        }.Spacing(8);
+        }.Spacing(8).AnimateEnter(6, 150);
 
         foreach (var row in p.Periods)
         {
@@ -171,11 +232,11 @@ public sealed class ReportsPage(AuthUserResponse user, string initialTab = "sale
 
     private static VisualNode RenderProductSales(ProductSalesReport? r, string currency, int page, Action<int> setPage, bool isCompact)
     {
-        if (r is null || r.Rows.Count == 0) return PosUi.EmptyCard("No product sales", "Adjust period or filters.");
+        if (r is null || r.Rows.Count == 0) return PosUi.EmptyCard("No product sales", "Adjust date range or filters.");
         var stack = new MauiReactor.VStack
         {
             PosUi.KpiCard("Product Revenue", PosFormat.Money(r.Total, currency), $"Profit: {PosFormat.Money(r.Profit, currency)} · {r.Count} SKUs", null, PosColors.Primary, PosColors.PrimarySoft)
-        }.Spacing(8);
+        }.Spacing(8).AnimateEnter(6, 150);
         foreach (var row in r.Rows)
         {
             stack.Add(PosUi.Card(new MauiReactor.Grid
@@ -198,7 +259,7 @@ public sealed class ReportsPage(AuthUserResponse user, string initialTab = "sale
         var stack = new MauiReactor.VStack
         {
             PosUi.KpiCard("Purchases & Transfers", PosFormat.Money(r.PurchaseValue, currency), $"Paid: {PosFormat.Money(r.SupplierPaid, currency)} · Unpaid: {PosFormat.Money(r.SupplierUnpaid, currency)}", null, PosColors.Info, PosColors.InfoSoft)
-        }.Spacing(8);
+        }.Spacing(8).AnimateEnter(6, 150);
         foreach (var row in r.Rows)
         {
             stack.Add(PosUi.Card(new MauiReactor.Grid
@@ -221,7 +282,7 @@ public sealed class ReportsPage(AuthUserResponse user, string initialTab = "sale
         var stack = new MauiReactor.VStack
         {
             PosUi.KpiCard("Total Expenses", PosFormat.Money(r.TotalExpenses, currency), $"Top: {r.TopCategoryName ?? "—"} ({PosFormat.Money(r.TopCategoryAmount, currency)})", null, PosColors.Warning, PosColors.WarningSoft)
-        }.Spacing(8);
+        }.Spacing(8).AnimateEnter(6, 150);
         foreach (var e in r.Items)
         {
             stack.Add(PosUi.Card(new MauiReactor.Grid
@@ -237,13 +298,13 @@ public sealed class ReportsPage(AuthUserResponse user, string initialTab = "sale
         return stack;
     }
 
-    private static VisualNode RenderStockLoss(StockLossReportPage? r, string currency)
+    private static VisualNode RenderStockLoss(StockLossReportPage? r, string currency, int page, Action<int> setPage, bool isCompact)
     {
         if (r is null || r.Rows.Count == 0) return PosUi.EmptyCard("No stock losses", "Shrinkage and waste adjustments appear here.");
         var stack = new MauiReactor.VStack
         {
             PosUi.KpiCard("Total Stock Loss", PosFormat.Money(r.TotalFinancialLoss, currency), $"{r.TotalQuantity:0.##} units lost", null, PosColors.Danger, PosColors.DangerSoft)
-        }.Spacing(8);
+        }.Spacing(8).AnimateEnter(6, 150);
         foreach (var row in r.Rows)
         {
             stack.Add(PosUi.Card(new MauiReactor.Grid
@@ -256,17 +317,156 @@ public sealed class ReportsPage(AuthUserResponse user, string initialTab = "sale
                 PosUi.Pill(PosFormat.Money(row.FinancialLoss, currency), PosColors.DangerSoft, PosColors.DangerText).GridColumn(1)
             }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(10)));
         }
+        if (r.Pagination is not null)
+        {
+            stack.Add(PosUi.PaginationBar(page, r.Pagination.Size, r.Pagination.Total, setPage, isCompact: isCompact));
+        }
         return stack;
     }
 
-    private static VisualNode RenderCategoryAnalytics(CategoryPerformanceReportData? c, string currency)
+    private static VisualNode RenderStatement(
+        BalanceStatement? s, string account, string currency, int page,
+        Action<string> setAccount, Action<int> setPage, bool isCompact)
     {
-        if (c is null || c.Categories.Count == 0) return PosUi.EmptyCard("No analytics data", "Need sales data in selected period.");
+        var accounts = new[] { ("cash", "Cash"), ("bank", "Bank"), ("sales", "Sales"), ("purchases", "Purchases"), ("expenses", "Expenses") };
+        var bar = new MauiReactor.HStack().Spacing(6);
+        foreach (var (key, label) in accounts)
+        {
+            var cap = key;
+            bar.Add(PosUi.ChipButton(label, account == cap, () => setAccount(cap)));
+        }
         var stack = new MauiReactor.VStack
         {
-            PosUi.KpiCard("Category Performance", PosFormat.Money(c.TotalRevenue, currency), $"Profit {PosFormat.Money(c.TotalProfit, currency)} · Margin {c.OverallMarginPercent:N1}%", "Analytics", PosColors.Primary, PosColors.PrimarySoft)
-        }.Spacing(8);
-        foreach (var row in c.Categories)
+            new MauiReactor.ScrollView(bar).Orientation(ScrollOrientation.Horizontal)
+        }.Spacing(8).AnimateEnter(6, 150);
+
+        if (s is null)
+        {
+            stack.Add(PosUi.EmptyCard("No statement entries", "Adjust date range or choose another account."));
+            return stack;
+        }
+
+        stack.Add(new MauiReactor.Grid
+        {
+            PosUi.KpiCard("Opening → Closing", PosFormat.Money(s.Closing, currency), $"Opening: {PosFormat.Money(s.Opening, currency)}", account.ToUpperInvariant(), PosColors.Primary, PosColors.PrimarySoft).GridColumn(0).Margin(0, 0, 6, 0),
+            PosUi.KpiCard("In / Out Movement", $"+{PosFormat.Money(s.MoneyIn, currency)}", $"Out: -{PosFormat.Money(s.MoneyOut, currency)}", null, PosColors.Success, PosColors.SuccessSoft).GridColumn(1).Margin(6, 0, 0, 0)
+        }.Rows("Auto").Columns("*,*"));
+
+        foreach (var row in s.Rows)
+        {
+            stack.Add(PosUi.Card(new MauiReactor.Grid
+            {
+                new MauiReactor.VStack
+                {
+                    new MauiReactor.Label($"{row.Type} · {row.PostedAt.ToLocalTime():yyyy-MM-dd HH:mm}").FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                    new MauiReactor.Label($"{(string.IsNullOrWhiteSpace(row.Reference) ? row.Notes : $"{row.Reference} · {row.Notes}")} · Bal: {PosFormat.Money(row.Balance, currency)}").FontSize(11).TextColor(PosColors.TextSecondary)
+                }.GridColumn(0),
+                PosUi.Pill(row.Amount >= 0 ? $"+{PosFormat.Money(row.Amount, currency)}" : $"-{PosFormat.Money(Math.Abs(row.Amount), currency)}",
+                    row.Amount >= 0 ? PosColors.SuccessSoft : PosColors.DangerSoft,
+                    row.Amount >= 0 ? PosColors.SuccessText : PosColors.DangerText).GridColumn(1)
+            }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(10)));
+        }
+        if (s.Count > 0)
+        {
+            stack.Add(PosUi.PaginationBar(page, 30, s.Count, setPage, isCompact: isCompact));
+        }
+        return stack;
+    }
+
+    private static VisualNode RenderAnalytics(
+        string subTab, Action<string> setSubTab,
+        CategoryPerformanceReportData? cat, SupplierSalesPerformanceReportData? sup,
+        InventoryVelocityReportData? vel, SalesTimelineReportData? timeline,
+        string currency)
+    {
+        var stack = new MauiReactor.VStack
+        {
+            new MauiReactor.ScrollView(
+                new MauiReactor.HStack
+                {
+                    PosUi.ChipButton("Categories", subTab == "categories", () => setSubTab("categories")),
+                    PosUi.ChipButton("Suppliers", subTab == "suppliers", () => setSubTab("suppliers")),
+                    PosUi.ChipButton("Velocity / Dead Stock", subTab == "velocity", () => setSubTab("velocity")),
+                    PosUi.ChipButton("Sales Timeline", subTab == "timeline", () => setSubTab("timeline"))
+                }.Spacing(6)
+            ).Orientation(ScrollOrientation.Horizontal)
+        }.Spacing(8).AnimateEnter(6, 150);
+
+        if (subTab == "suppliers")
+        {
+            if (sup is null || sup.Suppliers.Count == 0)
+            {
+                stack.Add(PosUi.EmptyCard("No supplier analytics", "Adjust dates or filters."));
+                return stack;
+            }
+            stack.Add(PosUi.KpiCard("Supplier Sales", PosFormat.Money(sup.TotalRevenue, currency), $"Profit: {PosFormat.Money(sup.TotalProfit, currency)} · Stock Value: {PosFormat.Money(sup.TotalStockValue, currency)}", "Suppliers", PosColors.Primary, PosColors.PrimarySoft));
+            foreach (var r in sup.Suppliers.Take(40))
+            {
+                stack.Add(PosUi.Card(new MauiReactor.Grid
+                {
+                    new MauiReactor.VStack
+                    {
+                        new MauiReactor.Label(r.SupplierName).FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                        new MauiReactor.Label($"Units: {r.UnitsSold:0.##} · Margin: {r.MarginPercent:N1}% · Stock: {PosFormat.Money(r.CurrentStockValue, currency)}").FontSize(11).TextColor(PosColors.TextSecondary)
+                    }.GridColumn(0),
+                    PosUi.Pill(PosFormat.Money(r.TotalRevenue, currency), PosColors.PrimarySoft, PosColors.Primary).GridColumn(1)
+                }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(10)));
+            }
+            return stack;
+        }
+
+        if (subTab == "velocity")
+        {
+            if (vel is null || vel.Items.Count == 0)
+            {
+                stack.Add(PosUi.EmptyCard("No inventory velocity rows", "Adjust branch/category filters."));
+                return stack;
+            }
+            stack.Add(PosUi.KpiCard("Dead Stock Capital", PosFormat.Money(vel.TotalDeadStockCapital, currency), $"{vel.DeadStockItemsCount} dead SKUs · {vel.FastMoversCount} fast movers", $"{vel.DaysThreshold}d", PosColors.Danger, PosColors.DangerSoft));
+            foreach (var r in vel.Items.Take(50))
+            {
+                stack.Add(PosUi.Card(new MauiReactor.Grid
+                {
+                    new MauiReactor.VStack
+                    {
+                        new MauiReactor.Label($"{r.ProductName} · {r.Tier}").FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                        new MauiReactor.Label($"On hand: {r.QuantityOnHand:0.##} · {r.DaysSinceLastSale}d idle · Sold {r.UnitsSoldPeriod:0.##}").FontSize(11).TextColor(PosColors.TextSecondary)
+                    }.GridColumn(0),
+                    PosUi.Pill(PosFormat.Money(r.TiedUpCapital, currency), r.Tier == StockVelocityTier.Dead ? PosColors.DangerSoft : PosColors.SuccessSoft, r.Tier == StockVelocityTier.Dead ? PosColors.DangerText : PosColors.SuccessText).GridColumn(1)
+                }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(10)));
+            }
+            return stack;
+        }
+
+        if (subTab == "timeline")
+        {
+            if (timeline is null || timeline.Points.Count == 0)
+            {
+                stack.Add(PosUi.EmptyCard("No timeline data", "Select a wider date range."));
+                return stack;
+            }
+            foreach (var pt in timeline.Points.TakeLast(45).Reverse())
+            {
+                stack.Add(PosUi.Card(new MauiReactor.Grid
+                {
+                    new MauiReactor.VStack
+                    {
+                        new MauiReactor.Label($"{pt.Date:yyyy-MM-dd} · {pt.OrdersCount} orders").FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                        new MauiReactor.Label($"Gross Profit: {PosFormat.Money(pt.GrossProfit, currency)}").FontSize(11).TextColor(PosColors.SuccessText)
+                    }.GridColumn(0),
+                    PosUi.Pill(PosFormat.Money(pt.SalesRevenue, currency), PosColors.PrimarySoft, PosColors.Primary).GridColumn(1)
+                }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(10)));
+            }
+            return stack;
+        }
+
+        if (cat is null || cat.Categories.Count == 0)
+        {
+            stack.Add(PosUi.EmptyCard("No category analytics data", "Need sales data in selected period."));
+            return stack;
+        }
+        stack.Add(PosUi.KpiCard("Category Performance", PosFormat.Money(cat.TotalRevenue, currency), $"Profit {PosFormat.Money(cat.TotalProfit, currency)} · Margin {cat.OverallMarginPercent:N1}%", "Categories", PosColors.Primary, PosColors.PrimarySoft));
+        foreach (var row in cat.Categories)
         {
             stack.Add(PosUi.Card(new MauiReactor.Grid
             {
@@ -281,47 +481,91 @@ public sealed class ReportsPage(AuthUserResponse user, string initialTab = "sale
         return stack;
     }
 
-    private static VisualNode RenderBillDetail(SaleBill bill, string currency, string voidReason, Action<string> setVoidReason, Action onVoid, Action onShare)
+    private static VisualNode RenderPickerOverlay(
+        string? mode, IReadOnlyList<Lookup> locs, IReadOnlyList<Lookup> cats, IReadOnlyList<Lookup> sups,
+        int? locId, int? catId, int? supId, string sortBy,
+        Action<int?> setLoc, Action<int?> setCat, Action<int?> setSup, Action<string> setSort, Action onClose)
     {
-        var stack = new MauiReactor.VStack
+        if (mode is null) return new MauiReactor.BoxView().HeightRequest(0);
+        return mode switch
         {
-            new MauiReactor.Label($"{bill.At.ToLocalTime():yyyy-MM-dd HH:mm} · {bill.Location} · {bill.Cashier}").FontSize(12).TextColor(PosColors.TextSecondary),
-            new MauiReactor.Label($"Customer: {bill.Customer ?? "Walk-in"} · Total: {PosFormat.Money(bill.Total, currency)} · Paid: {PosFormat.Money(bill.Paid, currency)}")
-                .FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary)
-        }.Spacing(8);
-        foreach (var l in bill.Lines)
+            "location" => new SearchablePickerModal("Filter Branch", locs.Select(x => new PickerOption(x.Id, x.Name)).ToArray(), locId, o => setLoc(o?.Id), onClose, allowClear: true, clearLabel: "All Branches"),
+            "category" => new SearchablePickerModal("Filter Category", cats.Select(x => new PickerOption(x.Id, x.Name)).ToArray(), catId, o => setCat(o?.Id), onClose, allowClear: true, clearLabel: "All Categories"),
+            "supplier" => new SearchablePickerModal("Filter Supplier", sups.Select(x => new PickerOption(x.Id, x.Name)).ToArray(), supId, o => setSup(o?.Id), onClose, allowClear: true, clearLabel: "All Suppliers"),
+            "sort" => new SearchablePickerModal("Sort Report",
+                [
+                    new PickerOption(1, "Newest First", "Date descending"),
+                    new PickerOption(2, "Oldest First", "Date ascending"),
+                    new PickerOption(3, "Highest Amount", "Value descending"),
+                    new PickerOption(4, "Lowest Amount", "Value ascending")
+                ],
+                sortBy switch { "date_asc" => 2, "total_desc" => 3, "total_asc" => 4, _ => 1 },
+                o => setSort(o?.Id switch { 2 => "date_asc", 3 => "total_desc", 4 => "total_asc", _ => "date_desc" }), onClose),
+            _ => new MauiReactor.BoxView().HeightRequest(0)
+        };
+    }
+
+    private static string SortLabel(string sort) => sort switch
+    {
+        "date_asc" => "Oldest",
+        "total_desc" => "Highest",
+        "total_asc" => "Lowest",
+        _ => "Newest"
+    };
+
+    private static async Task LoadLookupsAsync(
+        PosApiClient api, Action<IReadOnlyList<Lookup>> setLocs, Action<IReadOnlyList<Lookup>> setCats, Action<IReadOnlyList<Lookup>> setSups, CancellationToken ct)
+    {
+        try
         {
-            stack.Add(new MauiReactor.Label($"• {l.Name} ({l.Quantity:0.##} × {PosFormat.Money(l.UnitPrice, currency)}) = {PosFormat.Money(l.Total, currency)}")
-                .FontSize(12).TextColor(PosColors.TextPrimary));
+            var lTask = api.GetLocationsAsync(ct);
+            var cTask = api.GetCategoriesAsync(ct);
+            var sTask = api.GetSuppliersAsync(ct);
+            await Task.WhenAll(lTask, cTask, sTask).ConfigureAwait(false);
+            if (!ct.IsCancellationRequested)
+            {
+                setLocs(lTask.Result.Locations);
+                setCats(cTask.Result);
+                setSups(sTask.Result);
+            }
         }
-        stack.Add(PosUi.SecondaryButton("Print / Share Thermal Receipt", onShare));
-        if (bill.CanVoid && !bill.IsVoided)
-        {
-            stack.Add(PosUi.InputField("Void Reason", voidReason, setVoidReason, "Enter reason before voiding"));
-            stack.Add(PosUi.PrimaryButton("Void Invoice", onVoid, bg: PosColors.Danger));
-        }
-        return stack;
+        catch { }
     }
 
     private static async Task LoadReportAsync(
-        PosApiClient api, string tab, string period, string search, int page,
+        PosApiClient api, string tab, string analyticsSub, string stmtAccount,
+        string period, DateOnly? customStart, DateOnly? customEnd,
+        int? locationId, int? categoryId, int? supplierId, string search, string sortBy, int page,
         Action<ReportPage?> setSales, Action<ProfitReport?> setProfit, Action<ProductSalesReport?> setProducts,
         Action<ReceivingActivityReport?> setReceiving, Action<ExpenseReportDto?> setExpenses,
-        Action<StockLossReportPage?> setLoss, Action<CategoryPerformanceReportData?> setCat,
+        Action<StockLossReportPage?> setLoss, Action<BalanceStatement?> setStatement,
+        Action<CategoryPerformanceReportData?> setCat, Action<SupplierSalesPerformanceReportData?> setSup,
+        Action<InventoryVelocityReportData?> setVel, Action<SalesTimelineReportData?> setTimeline,
         Action<bool> setLoading, Action<string?> setError, CancellationToken ct)
     {
         setLoading(true);
         try
         {
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                await Task.Delay(180, ct).ConfigureAwait(false);
+            }
+            var apiPeriod = period == "yesterday" ? "custom" : period;
             switch (tab)
             {
-                case "profit": setProfit(await api.GetProfitReportAsync(period, null, ct)); break;
-                case "products": setProducts(await api.GetProductSalesReportAsync(period, search, page, 30, ct)); break;
-                case "receiving": setReceiving(await api.GetReceivingReportAsync(period, search, page, 30, ct)); break;
-                case "expenses": setExpenses(await api.GetExpenseReportAsync(period, search, ct)); break;
-                case "loss": setLoss(await api.GetStockLossReportAsync(period, search, page, 30, ct)); break;
-                case "analytics": setCat(await api.GetCategoryAnalyticsAsync(null, null, ct)); break;
-                default: setSales(await api.GetSalesReportAsync(period, search, page, 30, ct: ct)); break;
+                case "profit": setProfit(await api.GetProfitReportAsync(apiPeriod, customStart, customEnd, null, ct).ConfigureAwait(false)); break;
+                case "products": setProducts(await api.GetProductSalesReportAsync(apiPeriod, customStart, customEnd, locationId, supplierId, categoryId, search, sortBy, page, 30, ct).ConfigureAwait(false)); break;
+                case "receiving": setReceiving(await api.GetReceivingReportAsync(apiPeriod, customStart, customEnd, locationId, supplierId, categoryId, search, sortBy, page, 30, ct).ConfigureAwait(false)); break;
+                case "expenses": setExpenses(await api.GetExpenseReportAsync(apiPeriod, customStart, customEnd, locationId, categoryId, search, ct).ConfigureAwait(false)); break;
+                case "loss": setLoss(await api.GetStockLossReportAsync(apiPeriod, customStart, customEnd, locationId, supplierId, categoryId, search, page, 30, ct).ConfigureAwait(false)); break;
+                case "statements": setStatement(await api.GetStatementAsync(stmtAccount, apiPeriod, customStart, customEnd, locationId, page, 30, ct).ConfigureAwait(false)); break;
+                case "analytics":
+                    if (analyticsSub == "suppliers") setSup(await api.GetSupplierAnalyticsAsync(customStart, customEnd, locationId, categoryId, search, ct).ConfigureAwait(false));
+                    else if (analyticsSub == "velocity") setVel(await api.GetVelocityAnalyticsAsync(60, locationId, categoryId, supplierId, search, ct).ConfigureAwait(false));
+                    else if (analyticsSub == "timeline") setTimeline(await api.GetTimelineAnalyticsAsync(customStart, customEnd, locationId, ct).ConfigureAwait(false));
+                    else setCat(await api.GetCategoryAnalyticsAsync(customStart, customEnd, locationId, supplierId, search, ct).ConfigureAwait(false));
+                    break;
+                default: setSales(await api.GetSalesReportAsync(apiPeriod, customStart, customEnd, search, page, 30, locationId, categoryId, supplierId, sortBy, ct).ConfigureAwait(false)); break;
             }
         }
         catch (OperationCanceledException) { }
@@ -329,37 +573,9 @@ public sealed class ReportsPage(AuthUserResponse user, string initialTab = "sale
         finally { setLoading(false); }
     }
 
-    private static async Task OpenBillAsync(PosApiClient api, int id, Action<SaleBill?> setBill, Action<string?> setError)
-    {
-        try { setBill(await api.GetBillAsync(id)); }
-        catch (Exception ex) { setError(ex.Message); }
-    }
-
-    private static async Task VoidBillAsync(
-        PosApiClient api, SaleBill bill, string reason,
-        Action<SaleBill?> setBill, Action<string> setReason, Action<string?> setNotice, Action<string?> setError,
-        Action<int> setTick, int tick)
-    {
-        if (string.IsNullOrWhiteSpace(reason)) { setError("Enter a void reason."); return; }
-        try
-        {
-            var updated = await api.VoidSaleAsync(bill.Id, new VoidSaleRequest(reason.Trim(), bill.Revision));
-            setBill(updated); setReason(""); setTick(tick + 1); setNotice($"Invoice {bill.Number} voided.");
-        }
-        catch (Exception ex) { setError(ex.Message); }
-    }
-
-    private static async Task ShareBillAsync(ReceiptPrintService ps, int id, string num, Action<string?> setError)
-    {
-        try
-        {
-            var res = await ps.LoadThermalTextAsync(id, 80);
-            await ps.ShareReceiptAsync(num, res.Text);
-        }
-        catch (Exception ex) { setError(ex.Message); }
-    }
-
-    private static async Task ExportCsvAsync(PosApiClient api, ReceiptPrintService ps, string tab, string period, Action<string?> setError, Action<string?> setNotice)
+    private static async Task ExportCsvAsync(
+        PosApiClient api, ReceiptPrintService ps, string tab, string period, DateOnly? start, DateOnly? end,
+        int? locId, string search, string sort, Action<string?> setError, Action<string?> setNotice)
     {
         var kind = tab switch
         {
@@ -369,7 +585,8 @@ public sealed class ReportsPage(AuthUserResponse user, string initialTab = "sale
         };
         try
         {
-            var csv = await api.DownloadCsvReportAsync(kind, period);
+            var apiPeriod = period == "yesterday" ? "custom" : period;
+            var csv = await api.DownloadCsvReportAsync(kind, apiPeriod, start, end, locId, search, sort);
             await ps.ShareTextFileAsync($"jas_{kind}_{period}.csv", csv, $"Export {kind} CSV");
             setNotice($"Prepared {kind} CSV export.");
         }

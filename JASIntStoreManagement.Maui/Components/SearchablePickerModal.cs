@@ -25,15 +25,24 @@ public sealed class SearchablePickerModal(
         var (error, setError) = UseState<string?>(null);
         var (pagedResult, setPagedResult) = UseState<PagedResult<PickerOption>?>(null);
 
+        var (staticSlice, setStaticSlice) = UseState<(IReadOnlyList<PickerOption> Items, int Total)>((staticItems.Take(pageSize).ToArray(), staticItems.Count));
+
         UseEffect(() =>
         {
-            if (loadPageAsync is null) return () => { };
-            var cts = new CancellationTokenSource();
-            _ = FetchPageAsync(loadPageAsync, search, page, pageSize, setPagedResult, setLoading, setError, cts.Token);
-            return () => cts.Cancel();
-        }, search, page, loadPageAsync is not null);
+            if (loadPageAsync is null)
+            {
+                var cts = new CancellationTokenSource();
+                _ = FilterStaticAsync(staticItems, search, page, pageSize, setStaticSlice, cts.Token);
+                return () => cts.Cancel();
+            }
+            var remoteCts = new CancellationTokenSource();
+            _ = FetchPageAsync(loadPageAsync, search, page, pageSize, setPagedResult, setLoading, setError, remoteCts.Token);
+            return () => remoteCts.Cancel();
+        }, search, page, loadPageAsync is not null, staticItems.Count);
 
-        var (visibleItems, totalCount) = ResolveVisibleItems(loadPageAsync, staticItems, pagedResult, search, page, pageSize);
+        var (visibleItems, totalCount) = loadPageAsync is not null
+            ? (pagedResult?.Items ?? [], pagedResult?.Pagination.Total ?? 0)
+            : staticSlice;
 
         return PosUi.ModalOverlay(
             VStack(
@@ -115,30 +124,33 @@ public sealed class SearchablePickerModal(
             stroke: isSelected ? PosColors.Primary : PosColors.Border
         );
 
-    private static (IReadOnlyList<PickerOption> Items, int TotalCount) ResolveVisibleItems(
-        Func<string, int, int, CancellationToken, Task<PagedResult<PickerOption>>>? loadPageAsync,
+    private static async Task FilterStaticAsync(
         IReadOnlyList<PickerOption> staticItems,
-        PagedResult<PickerOption>? pagedResult,
         string search,
         int page,
-        int pageSize)
+        int pageSize,
+        Action<(IReadOnlyList<PickerOption> Items, int Total)> setSlice,
+        CancellationToken ct)
     {
-        if (loadPageAsync is not null)
+        var result = await Task.Run(() =>
         {
-            return (pagedResult?.Items ?? [], pagedResult?.Pagination.Total ?? 0);
-        }
+            var term = search.Trim();
+            var filtered = string.IsNullOrEmpty(term)
+                ? staticItems
+                : staticItems.Where(o =>
+                    o.Title.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    || (!string.IsNullOrWhiteSpace(o.Subtitle) && o.Subtitle.Contains(term, StringComparison.OrdinalIgnoreCase))
+                    || (!string.IsNullOrWhiteSpace(o.BadgeText) && o.BadgeText.Contains(term, StringComparison.OrdinalIgnoreCase)))
+                    .ToArray();
+            var totalPages = Math.Max(1, (int)Math.Ceiling(filtered.Count / (double)pageSize));
+            var safePage = Math.Clamp(page, 1, totalPages);
+            return (Items: (IReadOnlyList<PickerOption>)filtered.Skip((safePage - 1) * pageSize).Take(pageSize).ToArray(), Total: filtered.Count);
+        }, ct);
 
-        var term = search.Trim();
-        var filtered = string.IsNullOrEmpty(term)
-            ? staticItems
-            : staticItems.Where(o =>
-                o.Title.Contains(term, StringComparison.OrdinalIgnoreCase)
-                || (!string.IsNullOrWhiteSpace(o.Subtitle) && o.Subtitle.Contains(term, StringComparison.OrdinalIgnoreCase))
-                || (!string.IsNullOrWhiteSpace(o.BadgeText) && o.BadgeText.Contains(term, StringComparison.OrdinalIgnoreCase)))
-                .ToArray();
-        var totalPages = Math.Max(1, (int)Math.Ceiling(filtered.Count / (double)pageSize));
-        var safePage = Math.Clamp(page, 1, totalPages);
-        return (filtered.Skip((safePage - 1) * pageSize).Take(pageSize).ToArray(), filtered.Count);
+        if (!ct.IsCancellationRequested)
+        {
+            setSlice(result);
+        }
     }
 
     private static async Task FetchPageAsync(

@@ -55,6 +55,14 @@ public sealed class ReceivingPage(AuthUserResponse user, bool isCompact = false)
         var (completed, setCompleted) = UseState<ReceiveResult?>(null);
         var (reloadTick, setReloadTick) = UseState(0);
         var (compactPane, setCompactPane) = UseState("catalog");
+        var (recTab, setRecTab) = UseState("entry");
+        var (histPeriod, setHistPeriod) = UseState("month");
+        var (histStart, setHistStart) = UseState<DateOnly?>(null);
+        var (histEnd, setHistEnd) = UseState<DateOnly?>(null);
+        var (histPage, setHistPage) = UseState(1);
+        var (histSearch, setHistSearch) = UseState("");
+        var (histReport, setHistReport) = UseState<ReceivingActivityReport?>(null);
+        var (histLoading, setHistLoading) = UseState(false);
 
         var (pickerMode, setPickerMode) = UseState<string?>(null);
         var (showCreateSupplier, setShowCreateSupplier) = UseState(false);
@@ -84,6 +92,14 @@ public sealed class ReceivingPage(AuthUserResponse user, bool isCompact = false)
             return () => cts.Cancel();
         }, locationId, search, categoryId, onlySupplierItems, supplierId, sortBy, page, pageSize, reloadTick);
 
+        UseEffect(() =>
+        {
+            if (recTab != "history") return () => { };
+            var cts = new CancellationTokenSource();
+            _ = LoadHistoryAsync(api, histPeriod, histStart, histEnd, locationId > 0 ? locationId : null, supplierId > 0 ? supplierId : null, histSearch, histPage, setHistReport, setHistLoading, setError, cts.Token);
+            return () => cts.Cancel();
+        }, recTab, histPeriod, histStart, histEnd, locationId, supplierId, histSearch, histPage, reloadTick);
+
         var total = UseMemo(() => lines.Sum(l => l.LineTotal), lines);
         var paidAmount = UseMemo(() =>
             string.IsNullOrWhiteSpace(paymentText)
@@ -102,6 +118,7 @@ public sealed class ReceivingPage(AuthUserResponse user, bool isCompact = false)
         var qtyByProduct = lines.GroupBy(l => l.Product.Id).ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
 
         var headerActions = HStack(
+            PosUi.ChipButton(recTab == "history" ? "← Back to Receiving" : "Receipt History", recTab == "history", () => setRecTab(recTab == "history" ? "entry" : "history")),
             PosUi.ChipButton(returnMode ? "Mode: Return" : "Mode: Receive", returnMode, () => setReturnMode(!returnMode), PosColors.Warning),
             PosUi.SecondaryButton("+ New Supplier", () => setShowCreateSupplier(true)),
             PosUi.SecondaryButton("Clear", () => ResetReceipt(
@@ -325,7 +342,19 @@ public sealed class ReceivingPage(AuthUserResponse user, bool isCompact = false)
             padding: new Thickness(isCompact ? 12 : 16)
         );
 
-        VisualNode workspace = isCompact
+        VisualNode workspace = recTab == "history"
+            ? Grid("Auto,Auto,*", "*",
+                headerCard.GridRow(0).Margin(isCompact ? 14 : 16, 12, isCompact ? 14 : 16, 8),
+                alerts.GridRow(1).Margin(isCompact ? 14 : 16, 0, isCompact ? 14 : 16, 6),
+                ScrollView(
+                    RenderHistoryView(
+                        histReport, histLoading, histPeriod, histStart, histEnd, histSearch, histPage, currency, isCompact,
+                        (p, s, e) => { setHistPeriod(p); setHistStart(s); setHistEnd(e); setHistPage(1); },
+                        v => { setHistSearch(v); setHistPage(1); },
+                        setHistPage)
+                ).GridRow(2).Margin(isCompact ? 14 : 16, 0, isCompact ? 14 : 16, 14)
+              )
+            : isCompact
             ? Grid("Auto,Auto,Auto,*", "*",
                 headerCard.GridRow(0).Margin(14, 12, 14, 8),
                 alerts.GridRow(1).Margin(14, 0, 14, 6),
@@ -491,6 +520,61 @@ public sealed class ReceivingPage(AuthUserResponse user, bool isCompact = false)
         {
             if (!ct.IsCancellationRequested) setSearching(false);
         }
+    }
+
+    private static VisualNode RenderHistoryView(
+        ReceivingActivityReport? r, bool loading, string period, DateOnly? start, DateOnly? end, string search, int page,
+        string currency, bool isCompact, Action<string, DateOnly?, DateOnly?> onRange, Action<string> onSearch, Action<int> setPage)
+    {
+        var stack = new MauiReactor.VStack
+        {
+            DateFilterBar.Render(period, start, end, onRange),
+            PosUi.SearchInput(search, onSearch, "Search supplier, item, or receipt #…")
+        }.Spacing(10).AnimateEnter(6, 150);
+
+        if (loading && r is null)
+        {
+            stack.Add(PosUi.LoadingBox("Loading receiving history…"));
+            return stack;
+        }
+        if (r is null || r.Rows.Count == 0)
+        {
+            stack.Add(PosUi.EmptyCard("No receiving history", "Adjust dates, location, or supplier filters."));
+            return stack;
+        }
+
+        stack.Add(PosUi.KpiCard("Receiving Total", PosFormat.Money(r.PurchaseValue, currency), $"Paid: {PosFormat.Money(r.SupplierPaid, currency)} · Unpaid: {PosFormat.Money(r.SupplierUnpaid, currency)}", $"{r.Count} lines", PosColors.Info, PosColors.InfoSoft));
+        foreach (var row in r.Rows)
+        {
+            stack.Add(PosUi.Card(new MauiReactor.Grid
+            {
+                new MauiReactor.VStack
+                {
+                    new MauiReactor.Label($"{row.Product} (×{row.Quantity:0.##})").FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                    new MauiReactor.Label($"{row.Source} → {row.Destination} · {row.At.ToLocalTime():yyyy-MM-dd HH:mm}").FontSize(11).TextColor(PosColors.TextSecondary)
+                }.GridColumn(0),
+                PosUi.Pill(PosFormat.Money(row.Value, currency), PosColors.PrimarySoft, PosColors.Primary).GridColumn(1)
+            }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(12)));
+        }
+        stack.Add(PosUi.PaginationBar(page, 30, r.Count, setPage, isCompact: isCompact));
+        return stack;
+    }
+
+    private static async Task LoadHistoryAsync(
+        PosApiClient api, string period, DateOnly? start, DateOnly? end, int? locId, int? supId, string search, int page,
+        Action<ReceivingActivityReport?> setReport, Action<bool> setLoading, Action<string?> setError, CancellationToken ct)
+    {
+        setLoading(true);
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(search)) await Task.Delay(180, ct).ConfigureAwait(false);
+            var apiPeriod = period == "yesterday" ? "custom" : period;
+            var res = await api.GetReceivingReportAsync(apiPeriod, start, end, locId, supId, null, search, null, page, 30, ct).ConfigureAwait(false);
+            if (!ct.IsCancellationRequested) setReport(res);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { if (!ct.IsCancellationRequested) setError(ex.Message); }
+        finally { if (!ct.IsCancellationRequested) setLoading(false); }
     }
 
     private static void AddItem(

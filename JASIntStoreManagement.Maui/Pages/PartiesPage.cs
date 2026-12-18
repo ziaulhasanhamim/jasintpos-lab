@@ -58,13 +58,18 @@ public sealed class PartiesPage(AuthUserResponse user, bool isCompact = false) :
                     ).GridColumn(0),
                     PosUi.PrimaryButton(tab == "customers" ? "+ New Customer" : "+ New Supplier", () => setShowNewModal(true)).GridColumn(1)
                 ),
-                HStack(
-                    PosUi.ChipButton("Customers", tab == "customers", () => { setTab("customers"); setPage(1); setBalFilter("all"); }),
-                    PosUi.ChipButton("Suppliers", tab == "suppliers", () => { setTab("suppliers"); setPage(1); setBalFilter("all"); }),
-                    PosUi.ChipButton("Due", balFilter == "due", () => { setBalFilter("due"); setPage(1); }, PosColors.Warning),
-                    PosUi.ChipButton("Credit", balFilter == "credit", () => { setBalFilter("credit"); setPage(1); }, PosColors.Success),
-                    PosUi.ChipButton("All", balFilter == "all", () => { setBalFilter("all"); setPage(1); })
-                ).Spacing(6),
+                ScrollView(
+                    HStack(
+                        PosUi.ChipButton("Customers", tab == "customers", () => { setTab("customers"); setPage(1); setBalFilter("all"); }),
+                        PosUi.ChipButton("Suppliers", tab == "suppliers", () => { setTab("suppliers"); setPage(1); setBalFilter("all"); }),
+                        PosUi.ChipButton("Due", balFilter == "due", () => { setBalFilter("due"); setPage(1); }, PosColors.Warning),
+                        PosUi.ChipButton("Credit", balFilter == "credit", () => { setBalFilter("credit"); setPage(1); }, PosColors.Success),
+                        PosUi.ChipButton("All", balFilter == "all", () => { setBalFilter("all"); setPage(1); }),
+                        PosUi.ChipButton("Sort: A–Z", sortBy == "name", () => { setSortBy("name"); setPage(1); }),
+                        PosUi.ChipButton("Highest Bal", sortBy == "balance_desc", () => { setSortBy("balance_desc"); setPage(1); }),
+                        PosUi.ChipButton("Lowest Bal", sortBy == "balance_asc", () => { setSortBy("balance_asc"); setPage(1); })
+                    ).Spacing(6)
+                ).Orientation(ScrollOrientation.Horizontal),
                 PosUi.SearchInput(search, v => { setSearch(v); setPage(1); }, tab == "customers" ? "Search customer name or phone…" : "Search supplier name or phone…")
             ).Spacing(8).GridRow(0).Margin(padH, 12, padH, 8),
 
@@ -153,7 +158,8 @@ public sealed class PartiesPage(AuthUserResponse user, bool isCompact = false) :
                     cap.Balance == 0 ? "Settled" : (cap.Balance > 0 ? $"Due {PosFormat.Money(cap.Balance, currency)}" : $"Credit {PosFormat.Money(-cap.Balance, currency)}"),
                     cap.Balance > 0 ? PosColors.WarningSoft : PosColors.SuccessSoft,
                     cap.Balance > 0 ? PosColors.WarningText : PosColors.SuccessText).GridColumn(1)
-            }.Rows("Auto").Columns("*,Auto"), () => onOpen(cap), padding: new Thickness(12)));
+            }.Rows("Auto").Columns("*,Auto"), () => onOpen(cap), padding: new Thickness(12))
+            .WithContextMenu(new PosContextAction($"Open {cap.Name} Ledger", () => onOpen(cap))));
         }
         return stack;
     }
@@ -179,7 +185,8 @@ public sealed class PartiesPage(AuthUserResponse user, bool isCompact = false) :
                     cap.Balance == 0 ? "Settled" : $"Due {PosFormat.Money(cap.Balance, currency)}",
                     cap.Balance > 0 ? PosColors.WarningSoft : PosColors.SuccessSoft,
                     cap.Balance > 0 ? PosColors.WarningText : PosColors.SuccessText).GridColumn(1)
-            }.Rows("Auto").Columns("*,Auto"), () => onOpen(cap), padding: new Thickness(12)));
+            }.Rows("Auto").Columns("*,Auto"), () => onOpen(cap), padding: new Thickness(12))
+            .WithContextMenu(new PosContextAction($"Open {cap.Name} Ledger", () => onOpen(cap))));
         }
         return stack;
     }
@@ -263,8 +270,12 @@ public sealed class PartiesPage(AuthUserResponse user, bool isCompact = false) :
         setLoading(true);
         try
         {
-            if (tab == "customers") setCust(await api.GetCustomersAsync(search, page, 30, balFilter, sort, ct));
-            else setSup(await api.GetSuppliersPagedAsync(search, balFilter, sort, page, 30, ct));
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                await Task.Delay(180, ct).ConfigureAwait(false);
+            }
+            if (tab == "customers") setCust(await api.GetCustomersAsync(search, page, 30, balFilter, sort, ct).ConfigureAwait(false));
+            else setSup(await api.GetSuppliersPagedAsync(search, balFilter, sort, page, 30, ct).ConfigureAwait(false));
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { setError(ex.Message); }
