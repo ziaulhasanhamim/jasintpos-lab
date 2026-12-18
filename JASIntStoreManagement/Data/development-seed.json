@@ -1,0 +1,403 @@
+{
+  "openingDate": "2026-01-01",
+  "cashDrawer": {
+    "location": "DEMO-MAIN",
+    "openingBalance": 10000.0
+  },
+  "bankAccount": {
+    "code": "MAIN",
+    "openingBalance": 50000.0
+  },
+  "categories": [
+    {
+      "name": "Electronics",
+      "description": "Devices, cables, and computer accessories"
+    },
+    {
+      "name": "Stationery",
+      "description": "Office, paper, and school supplies"
+    },
+    {
+      "name": "Home Essentials",
+      "description": "Everyday household and storage items"
+    },
+    {
+      "name": "Audio & Peripherals",
+      "description": "Headsets, keyboards, speakers, and webcams"
+    },
+    {
+      "name": "Power & Charging",
+      "description": "Adapters, power banks, and surge protectors"
+    }
+  ],
+  "locations": [
+    {
+      "code": "DEMO-MAIN",
+      "name": "Main Store (Demo)",
+      "canSell": true,
+      "address": "Level 2, Plot 14, Dhanmondi 27, Dhaka",
+      "phone": "+880 1711-000001"
+    },
+    {
+      "code": "DEMO-BRANCH",
+      "name": "Uttara Branch (Demo)",
+      "canSell": true,
+      "address": "Sector 7, Sonargaon Janapath, Uttara, Dhaka",
+      "phone": "+880 1711-000003"
+    },
+    {
+      "code": "DEMO-BACK",
+      "name": "Back Room (Demo)",
+      "canSell": false,
+      "address": "Tejgaon Industrial Area, Dhaka",
+      "phone": "+880 1711-000002"
+    }
+  ],
+  "suppliers": [
+    {
+      "name": "Aster Wholesale (Demo)",
+      "contactName": "Aster Sales",
+      "email": "orders@asterwholesale.demo",
+      "phone": "+880 1819-123456",
+      "address": "45 Motijheel C/A, Dhaka",
+      "openingBalance": 2400.0
+    },
+    {
+      "name": "Coastal Imports (Demo)",
+      "contactName": "Coastal Accounts",
+      "email": "accounts@coastalimports.demo",
+      "phone": "+880 1819-234567",
+      "address": "12 Agrabad C/A, Chattogram",
+      "openingBalance": -500.0
+    },
+    {
+      "name": "Paper House (Demo)",
+      "contactName": "Paper House Dispatch",
+      "email": "sales@paperhouse.demo",
+      "phone": "+880 1819-345678",
+      "address": "78 Banglabazar, Dhaka",
+      "openingBalance": 0.0
+    },
+    {
+      "name": "Apex Tech Dist (Demo)",
+      "contactName": "Rafiqul Islam",
+      "email": "supply@apextech.demo",
+      "phone": "+880 1819-456789",
+      "address": "Elephant Road, Multiplan Center, Dhaka",
+      "openingBalance": 1500.0
+    },
+    {
+      "name": "Bright Living Supply (Demo)",
+      "contactName": "Farhana Akter",
+      "email": "orders@brightliving.demo",
+      "phone": "+880 1819-567890",
+      "address": "102 Gulshan Avenue, Dhaka",
+      "openingBalance": 0.0
+    }
+  ],
+  "customers": [
+    {
+      "name": "Mira Rahman (Demo)",
+      "email": "mira.rahman@example.com",
+      "phone": "+880 1712-112233",
+      "address": "House 15, Road 8, Gulshan 1, Dhaka",
+      "openingBalance": 750.0
+    },
+    {
+      "name": "Saffron Café (Demo)",
+      "email": "orders@saffroncafe.demo",
+      "phone": "+880 1712-445566",
+      "address": "Road 11, Banani, Dhaka",
+      "openingBalance": -100.0
+    },
+    {
+      "name": "Walk-in Account (Demo)",
+      "openingBalance": 0.0
+    },
+    {
+      "name": "Tariq Hasan (Demo)",
+      "email": "tariq.hasan@example.com",
+      "phone": "+880 1712-778899",
+      "address": "House 4, Road 3, Dhanmondi, Dhaka",
+      "openingBalance": 320.0
+    },
+    {
+      "name": "Nadia Enterprise (Demo)",
+      "email": "procurement@nadiaent.demo",
+      "phone": "+880 1712-990011",
+      "address": "22 Kawran Bazar, Dhaka",
+      "openingBalance": 1800.0
+    },
+    {
+      "name": "Karim Electronics (Demo)",
+      "email": "karim.elec@example.com",
+      "phone": "+880 1712-334455",
+      "address": "Mirpur 10 Roundabout, Dhaka",
+      "openingBalance": 0.0
+    }
+  ],
+  "products": [
+    {
+      "barcode": "DEMO-1001",
+      "name": "Wireless Mouse",
+      "description": "2.4GHz optical wireless mouse with USB nano receiver",
+      "category": "Electronics",
+      "unit": "piece",
+      "allowFractionUnit": false,
+      "costPrice": 550.0,
+      "sellingPrice": 790.0,
+      "stock": [
+        { "location": "DEMO-MAIN", "quantity": 24 },
+        { "location": "DEMO-BACK", "quantity": 12 }
+      ],
+      "supplier": "Aster Wholesale (Demo)"
+    },
+    {
+      "barcode": "DEMO-1002",
+      "name": "USB-C Cable",
+      "description": "1m braided USB-C fast charging and data sync cable",
+      "category": "Electronics",
+      "unit": "piece",
+      "allowFractionUnit": false,
+      "costPrice": 180.0,
+      "sellingPrice": 290.0,
+      "stock": [
+        { "location": "DEMO-MAIN", "quantity": 35 },
+        { "location": "DEMO-BRANCH", "quantity": 15 }
+      ],
+      "supplier": "Aster Wholesale (Demo)"
+    },
+    {
+      "barcode": "DEMO-1003",
+      "name": "Notebook A5",
+      "description": "160-page lined spiral notebook, 80gsm paper",
+      "category": "Stationery",
+      "unit": "piece",
+      "allowFractionUnit": false,
+      "costPrice": 65.0,
+      "sellingPrice": 100.0,
+      "stock": [
+        { "location": "DEMO-MAIN", "quantity": 80 },
+        { "location": "DEMO-BRANCH", "quantity": 40 }
+      ],
+      "supplier": "Paper House (Demo)"
+    },
+    {
+      "barcode": "DEMO-1004",
+      "name": "Ballpoint Pen Pack",
+      "description": "Pack of 10 smooth-writing blue ballpoint pens",
+      "category": "Stationery",
+      "unit": "pack",
+      "allowFractionUnit": false,
+      "costPrice": 90.0,
+      "sellingPrice": 140.0,
+      "stock": [
+        { "location": "DEMO-MAIN", "quantity": 18 }
+      ],
+      "supplier": "Paper House (Demo)"
+    },
+    {
+      "barcode": "DEMO-1005",
+      "name": "Desk Lamp",
+      "description": "Adjustable LED desk lamp with 3 color modes and dimmer",
+      "category": "Home Essentials",
+      "unit": "piece",
+      "allowFractionUnit": false,
+      "costPrice": 620.0,
+      "sellingPrice": 890.0,
+      "stock": [
+        { "location": "DEMO-BACK", "quantity": 7 },
+        { "location": "DEMO-BRANCH", "quantity": 4 }
+      ],
+      "supplier": "Aster Wholesale (Demo)"
+    },
+    {
+      "barcode": "DEMO-1006",
+      "name": "Storage Box",
+      "description": "Stackable clear plastic storage organizer box (15L)",
+      "category": "Home Essentials",
+      "unit": "piece",
+      "allowFractionUnit": false,
+      "costPrice": 230.0,
+      "sellingPrice": 350.0,
+      "stock": [],
+      "supplier": "Aster Wholesale (Demo)"
+    },
+    {
+      "barcode": "DEMO-1007",
+      "name": "Device Setup Service",
+      "description": "Hardware inspection, firmware update, and configuration service",
+      "category": "Electronics",
+      "unit": "service",
+      "allowFractionUnit": false,
+      "isNonStocked": true,
+      "costPrice": 0.0,
+      "sellingPrice": 300.0,
+      "stock": [],
+      "supplier": "Aster Wholesale (Demo)"
+    },
+    {
+      "barcode": "DEMO-1008",
+      "name": "Packaging Tape",
+      "description": "Heavy-duty brown adhesive shipping and packaging tape",
+      "category": "Stationery",
+      "unit": "meter",
+      "allowFractionUnit": true,
+      "costPrice": 15.0,
+      "sellingPrice": 25.0,
+      "stock": [
+        { "location": "DEMO-MAIN", "quantity": 50.5 }
+      ],
+      "supplier": "Paper House (Demo)"
+    },
+    {
+      "barcode": "DEMO-1009",
+      "name": "Mechanical Keyboard TKL",
+      "description": "87-key hot-swappable mechanical keyboard with white backlight",
+      "category": "Audio & Peripherals",
+      "unit": "piece",
+      "allowFractionUnit": false,
+      "costPrice": 2400.0,
+      "sellingPrice": 3250.0,
+      "stock": [
+        { "location": "DEMO-MAIN", "quantity": 9 },
+        { "location": "DEMO-BRANCH", "quantity": 5 }
+      ],
+      "supplier": "Apex Tech Dist (Demo)"
+    },
+    {
+      "barcode": "DEMO-1010",
+      "name": "Bluetooth Earbuds Pro",
+      "description": "Active noise cancelling wireless earbuds with USB-C charging case",
+      "category": "Audio & Peripherals",
+      "unit": "piece",
+      "allowFractionUnit": false,
+      "costPrice": 1650.0,
+      "sellingPrice": 2390.0,
+      "stock": [
+        { "location": "DEMO-MAIN", "quantity": 14 },
+        { "location": "DEMO-BACK", "quantity": 20 }
+      ],
+      "supplier": "Apex Tech Dist (Demo)"
+    },
+    {
+      "barcode": "DEMO-1011",
+      "name": "Studio Webcam 1080p",
+      "description": "Full HD autofocus USB webcam with dual stereo microphones",
+      "category": "Audio & Peripherals",
+      "unit": "piece",
+      "allowFractionUnit": false,
+      "costPrice": 1350.0,
+      "sellingPrice": 1890.0,
+      "stock": [
+        { "location": "DEMO-MAIN", "quantity": 3 },
+        { "location": "DEMO-BRANCH", "quantity": 6 }
+      ],
+      "supplier": "Apex Tech Dist (Demo)"
+    },
+    {
+      "barcode": "DEMO-1012",
+      "name": "65W GaN Fast Charger",
+      "description": "Dual USB-C + USB-A compact GaN laptop and phone wall charger",
+      "category": "Power & Charging",
+      "unit": "piece",
+      "allowFractionUnit": false,
+      "costPrice": 1150.0,
+      "sellingPrice": 1650.0,
+      "stock": [
+        { "location": "DEMO-MAIN", "quantity": 22 },
+        { "location": "DEMO-BRANCH", "quantity": 10 }
+      ],
+      "supplier": "Coastal Imports (Demo)"
+    },
+    {
+      "barcode": "DEMO-1013",
+      "name": "20000mAh Power Bank",
+      "description": "22.5W PD fast-charging portable power bank with digital LED display",
+      "category": "Power & Charging",
+      "unit": "piece",
+      "allowFractionUnit": false,
+      "costPrice": 1400.0,
+      "sellingPrice": 1950.0,
+      "stock": [
+        { "location": "DEMO-MAIN", "quantity": 16 },
+        { "location": "DEMO-BACK", "quantity": 10 }
+      ],
+      "supplier": "Coastal Imports (Demo)"
+    },
+    {
+      "barcode": "DEMO-1014",
+      "name": "Surge Power Strip 6-Way",
+      "description": "6-socket heavy duty extension cord with overload switch (2m)",
+      "category": "Power & Charging",
+      "unit": "piece",
+      "allowFractionUnit": false,
+      "costPrice": 480.0,
+      "sellingPrice": 690.0,
+      "stock": [
+        { "location": "DEMO-MAIN", "quantity": 25 }
+      ],
+      "supplier": "Coastal Imports (Demo)"
+    },
+    {
+      "barcode": "DEMO-1015",
+      "name": "USB-C Multiport Hub 7-in-1",
+      "description": "HDMI 4K, 100W PD pass-through, SD/TF card reader and 3x USB 3.0",
+      "category": "Electronics",
+      "unit": "piece",
+      "allowFractionUnit": false,
+      "costPrice": 980.0,
+      "sellingPrice": 1450.0,
+      "stock": [
+        { "location": "DEMO-MAIN", "quantity": 11 },
+        { "location": "DEMO-BRANCH", "quantity": 4 }
+      ],
+      "supplier": "Apex Tech Dist (Demo)"
+    },
+    {
+      "barcode": "DEMO-1016",
+      "name": "Thermal Receipt Paper Roll",
+      "description": "80mm x 80mm high-sensitivity BPA-free thermal POS paper roll",
+      "category": "Stationery",
+      "unit": "roll",
+      "allowFractionUnit": false,
+      "costPrice": 55.0,
+      "sellingPrice": 85.0,
+      "stock": [
+        { "location": "DEMO-MAIN", "quantity": 120 },
+        { "location": "DEMO-BACK", "quantity": 200 }
+      ],
+      "supplier": "Paper House (Demo)"
+    },
+    {
+      "barcode": "DEMO-1017",
+      "name": "Insulated Steel Flask 750ml",
+      "description": "Double-wall vacuum insulated stainless steel water bottle",
+      "category": "Home Essentials",
+      "unit": "piece",
+      "allowFractionUnit": false,
+      "costPrice": 420.0,
+      "sellingPrice": 650.0,
+      "stock": [
+        { "location": "DEMO-MAIN", "quantity": 19 },
+        { "location": "DEMO-BRANCH", "quantity": 8 }
+      ],
+      "supplier": "Bright Living Supply (Demo)"
+    },
+    {
+      "barcode": "DEMO-1018",
+      "name": "Aluminum Laptop Stand",
+      "description": "Foldable ergonomic aluminum riser stand for 11-16 inch laptops",
+      "category": "Home Essentials",
+      "unit": "piece",
+      "allowFractionUnit": false,
+      "costPrice": 690.0,
+      "sellingPrice": 990.0,
+      "stock": [
+        { "location": "DEMO-MAIN", "quantity": 2 },
+        { "location": "DEMO-BACK", "quantity": 10 }
+      ],
+      "supplier": "Bright Living Supply (Demo)"
+    }
+  ]
+}

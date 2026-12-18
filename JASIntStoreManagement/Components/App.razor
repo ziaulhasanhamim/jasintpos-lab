@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <BasePath />
+    <ResourcePreloader />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preload" as="style" onload="this.onload=null;this.rel='stylesheet'" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Poppins:wght@500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap" />
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Poppins:wght@500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap" /></noscript>
+    <link rel="stylesheet" href="@Assets["app.css"]" />
+    <link rel="stylesheet" href="@Assets["tailwind.css"]" />
+    <link rel="stylesheet" href="@Assets["JASIntStoreManagement.styles.css"]" />
+    <meta name="chartjs-src" content="@Assets["lib/chart.umd.min.js"]" />
+    <link rel="icon" type="image/svg+xml" href="/images/jas-mark.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <ImportMap />
+    <script>try{var tz=Intl.DateTimeFormat().resolvedOptions().timeZone;if(tz&&tz!=='UTC'&&tz!=='Etc/UTC'&&document.cookie.indexOf('pos_tz='+encodeURIComponent(tz))===-1)document.cookie='pos_tz='+encodeURIComponent(tz)+';path=/;max-age=31536000;SameSite=Lax';}catch{}</script>
+    <HeadOutlet />
+</head>
+
+<body>
+    <div id="navigation-progress" data-permanent hidden role="status" aria-live="polite" class="navigation-progress">
+        <div class="navigation-progress-bar"></div>
+        <span class="sr-only">Loading page…</span>
+    </div>
+    <Routes />
+    <ReconnectModal />
+    <script type="module" src="@Assets["number-fields.js"]"></script>
+    <script type="module" src="@Assets["shortcuts.js"]"></script>
+    <script type="module" src="@Assets["printing.js"]"></script>
+    <script type="module" src="@Assets["date-range-picker.js"]"></script>
+    <script defer src="@Assets["datetime-picker.js"]"></script>
+    <script defer src="@Assets["mobile-servicing.js"]"></script>
+    <script type="module" src="@Assets["analytics-charts.js"]"></script>
+    <script defer src="@Assets["date-corrections.js"]"></script>
+    <script defer src="@Assets["cash-drawer.js"]"></script>
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+</body>
+
+</html>

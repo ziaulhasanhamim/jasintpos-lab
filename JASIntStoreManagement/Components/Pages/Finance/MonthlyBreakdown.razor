@@ -1,0 +1,500 @@
+@using System.Text.Json
+
+<header class="mb-4">
+    <h2 class="text-lg font-semibold">@MonthDate.ToString("MMMM yyyy")</h2>
+    <p class="text-sm text-slate-600">@(Data.SelectedLocationName ?? (IsLocation ? "Location unavailable" : "All locations"))</p>
+    @if (IsLocation)
+    {
+        <p class="mt-1 text-xs text-slate-600">Sales, expenses, stock and drawer activity are filtered. Payroll and account balances are business-wide.</p>
+    }
+</header>
+
+<dl class="finance-kpis mb-5">
+    <div><dt>Net sales</dt><dd>@Money(Data.TotalSales)</dd></div>
+    <div><dt>Net profit</dt><dd class="@(Data.NetProfit < 0 ? "text-rose-700" : "text-emerald-700")">@Money(Data.NetProfit)</dd></div>
+    <div><dt>Expenses and payroll</dt><dd>@Money(Data.TotalSpend)</dd></div>
+    <div><dt>@(IsLocation ? "Closing drawer cash" : "Closing cash and bank")</dt><dd>@Money(ClosingFunds)</dd></div>
+</dl>
+
+<MonthlyForecastSection Totals="Totals" Data="Data" ActiveTab="@ActiveTab" ReturnDate="ReturnDate" ShowDelivery="ShowDelivery" Mode="banner" />
+
+<nav class="finance-tabs no-print mb-5" aria-label="Monthly finance sections">
+    @foreach (var tab in Tabs)
+    {
+        <a href="@MonthLink(tab.Slug)" aria-current="@(ActiveTab == tab.Slug ? "page" : null)">@tab.Label</a>
+    }
+</nav>
+
+<div class="@SectionClass("profit")" data-finance-section="profit">
+    <section class="panel table-scroll mb-4">
+        <div class="panel-heading"><h2 id="monthly-profit">Profit</h2></div>
+        <table class="data-table">
+            <thead><tr><th scope="col">Line item</th><th scope="col" class="text-right">Amount</th></tr></thead>
+            <tbody>
+                <tr><th scope="row">Net sales</th><td class="text-right">@Money(Data.TotalSales)</td></tr>
+                <tr><th scope="row">Cost of goods sold</th><td class="text-right">@Money(-(Data.TotalSales - Data.SalesProfit))</td></tr>
+                <tr><th scope="row">Sales profit</th><td class="text-right font-semibold">@Money(Data.SalesProfit)</td></tr>
+                @if (ShowDelivery && Data.DeliveryIncome != 0)
+                {
+                    <tr><th scope="row">Delivery income</th><td class="text-right">@Money(Data.DeliveryIncome)</td></tr>
+                }
+                @if (ShowDelivery && Data.DeliveryFines != 0)
+                {
+                    <tr><th scope="row">Delivery return fines</th><td class="text-right">@Money(Data.DeliveryFines)</td></tr>
+                }
+                <tr><th scope="row">Servicing profit</th><td class="text-right">@Money(Data.ServicingProfit)</td></tr>
+                <tr><th scope="row">Expenses</th><td class="text-right">@Money(-Data.Expenses)</td></tr>
+                <tr><th scope="row">Payroll paid@(IsLocation ? " (all locations)" : "")</th><td class="text-right">@Money(-Data.Payroll)</td></tr>
+                <tr><th scope="row">Stock adjustments</th><td class="text-right">@Money(Data.StockVariance)</td></tr>
+                <tr><th scope="row">Cash count difference</th><td class="text-right">@Money(Data.CashVariance)</td></tr>
+            </tbody>
+            <tfoot><tr><th scope="row">Net profit</th><td class="text-right">@Money(Data.NetProfit)</td></tr></tfoot>
+        </table>
+    </section>
+    <div class="mb-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+        <section class="panel table-scroll">
+            <div class="panel-heading">
+                <h3 class="font-semibold text-slate-900">Expenses by category</h3>
+            </div>
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Category</th>
+                        <th class="text-right">Spent</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var category in Data.Categories)
+                    {
+                        <tr>
+                            <td>@(string.IsNullOrWhiteSpace(category.Name) ? (category.Category == ExpenseCategory.Refreshments ? "Snacks / refreshments" : category.Category.ToString()) : category.Name)</td>
+                            <td class="text-right tabular-nums">@Money(category.Amount)</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th>Total expenses</th>
+                        <td class="text-right font-bold tabular-nums">@Money(Data.Expenses)</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </section>
+        <section class="panel table-scroll">
+            <div class="panel-heading">
+                <h3 class="font-semibold text-slate-900">Payroll by employee</h3>
+            </div>
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Employee</th>
+                        <th class="text-right">Salary</th>
+                        <th class="text-right">Salary paid</th>
+                        <th class="text-right">Bonus</th>
+                        <th class="text-right">Advance</th>
+                        <th class="text-right">Total paid</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var employee in Data.Employees)
+                    {
+                        <tr>
+                            <td>@employee.Employee</td>
+                            <td class="text-right tabular-nums">@(employee.Salary is not null ? Money(employee.Salary.Value) : "Not created")</td>
+                            <td class="text-right tabular-nums">@Money(employee.SalaryPaid)</td>
+                            <td class="text-right tabular-nums">@Money(employee.BonusPaid)</td>
+                            <td class="text-right tabular-nums">@Money(employee.AdvancePaid)</td>
+                            <td class="text-right tabular-nums font-semibold">@Money(employee.TotalPaid)</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th colspan="5">Total payroll paid</th>
+                        <td class="text-right font-bold tabular-nums">@Money(Data.Payroll)</td>
+                    </tr>
+                </tfoot>
+            </table>
+            <p class="p-4 text-xs text-slate-500">Includes money paid during this calendar month, including payments against older salaries. Applying an old advance moves no new money.</p>
+        </section>
+    </div>
+    <section class="panel mb-6 table-scroll">
+        <div class="panel-heading">
+            <div>
+                <h3 class="font-semibold text-slate-900">Mobile servicing by technician</h3>
+                <p class="mt-0.5 text-xs text-slate-500">Servicing collections, parts costs, technician payouts, and shop profit per technician this month.</p>
+            </div>
+        </div>
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Technician</th>
+                    <th>Store Location</th>
+                    <th class="text-right">Days Active</th>
+                    <th class="text-right">Total Servicing</th>
+                    <th class="text-right">Parts Cost</th>
+                    <th class="text-right">Technician payout</th>
+                    <th class="text-right">Shop profit</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Data.Technicians.Count == 0)
+                {
+                    <tr>
+                        <td colspan="7" class="p-4 text-center text-xs text-slate-400">No mobile servicing entries recorded for this month.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var tech in Data.Technicians)
+                    {
+                        <tr>
+                            <td class="font-medium text-slate-900">@tech.TechnicianName</td>
+                            <td class="text-slate-600">@tech.LocationName</td>
+                            <td class="text-right tabular-nums">@tech.DaysActive</td>
+                            <td class="text-right tabular-nums font-semibold text-blue-700">@Money(tech.TotalServicing)</td>
+                            <td class="text-right tabular-nums text-slate-700">@Money(tech.TotalCost)</td>
+                            <td class="text-right tabular-nums text-indigo-700">@Money(tech.TechnicianCut)</td>
+                            <td class="text-right tabular-nums font-bold text-emerald-700">@Money(tech.ShopProfit)</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+            @if (Data.Technicians.Count > 0)
+            {
+                <tfoot>
+                    <tr>
+                        <th colspan="2">Total (@Data.Technicians.Count @(Data.Technicians.Count == 1 ? "technician" : "technicians"))</th>
+                        <td class="text-right font-bold tabular-nums">@Data.Technicians.Sum(t => t.DaysActive)</td>
+                        <td class="text-right font-bold tabular-nums text-blue-700">@Money(Data.TotalServicing)</td>
+                        <td class="text-right font-bold tabular-nums text-slate-700">@Money(Data.TotalServicingCost)</td>
+                        <td class="text-right font-bold tabular-nums text-indigo-700">@Money(Data.TotalServicingTechCut)</td>
+                        <td class="text-right font-bold tabular-nums text-emerald-700">@Money(Data.TotalServicingProfit)</td>
+                    </tr>
+                </tfoot>
+            }
+        </table>
+    </section>
+</div>
+
+<div class="@SectionClass("balances")" data-finance-section="balances">
+    <section class="panel table-scroll mb-4">
+        <div class="panel-heading">
+            <h2>Cash &amp; balances</h2>
+            <div class="flex flex-wrap gap-2 no-print">
+                @if (!IsLocation)
+                {
+                    <a href="@StatementLink("cash")" class="btn-secondary text-xs">Cash statement</a>
+                    <a href="@StatementLink("bank")" class="btn-secondary text-xs">Bank statement</a>
+                }
+                else
+                {
+                    <a href="@MonthLink("balances", allLocations: true)" class="btn-secondary text-xs">All locations</a>
+                    <a href="/cash-drawer" class="btn-secondary text-xs">Cash drawers</a>
+                }
+            </div>
+        </div>
+        <table class="data-table finance-balances">
+            <thead><tr><th scope="col">Account</th><th scope="col" class="text-right">Opening</th><th scope="col" class="text-right">Closing</th></tr></thead>
+            <tbody>
+                <tr><th colspan="3" scope="rowgroup">Cash, bank &amp; stock</th></tr>
+                <tr><th scope="row">Drawer cash</th><td>@Money(Data.OpeningAssets.Cash)</td><td>@Money(ClosingDrawerCash)</td></tr>
+                @if (!IsLocation)
+                {
+                    <tr><th scope="row">Bank / digital</th><td>@Money(Data.OpeningAssets.Bank)</td><td>@Money(Data.ClosingAssets.Bank)</td></tr>
+                }
+                <tr><th scope="row">Stock at cost</th><td>@Money(Data.OpeningAssets.Stock)</td><td>@Money(Data.ClosingAssets.Stock)</td></tr>
+                @if (ShowDelivery && (Data.OpeningAssets.InTransitStock != 0 || Data.ClosingAssets.InTransitStock != 0))
+                {
+                    <tr><th scope="row">Goods in transit (pending delivery)</th><td>@Money(Data.OpeningAssets.InTransitStock)</td><td>@Money(Data.ClosingAssets.InTransitStock)</td></tr>
+                }
+                @if (!IsLocation && (Data.OpeningAssets.AwaitingClearing != 0 || Data.ClosingAssets.AwaitingClearing != 0))
+                {
+                    <tr><th scope="row">@(ShowDelivery ? "Awaiting clearing (card / wallet / COD)" : "Awaiting clearing (card / wallet)")</th><td>@Money(Data.OpeningAssets.AwaitingClearing)</td><td>@Money(Data.ClosingAssets.AwaitingClearing)</td></tr>
+                }
+            </tbody>
+            <tbody>
+                <tr><th colspan="3" scope="rowgroup">Business-wide receivables &amp; liabilities</th></tr>
+                <tr><th scope="row">Customer receivables</th><td>@Money(Data.OpeningAssets.CustomerDue)</td><td>@Money(Data.ClosingAssets.CustomerDue)</td></tr>
+                <tr><th scope="row">Supplier payables</th><td>@Money(Data.OpeningAssets.SupplierDue)</td><td>@Money(Data.ClosingAssets.SupplierDue)</td></tr>
+                <tr><th scope="row">Loans outstanding</th><td>@Money(Data.OpeningAssets.Debt)</td><td>@Money(Data.ClosingAssets.Debt)</td></tr>
+                @if (ShowDelivery && (Data.OpeningAssets.PendingDeliveryAdvances != 0 || Data.ClosingAssets.PendingDeliveryAdvances != 0))
+                {
+                    <tr><th scope="row">Pending delivery advances</th><td>@Money(Data.OpeningAssets.PendingDeliveryAdvances)</td><td>@Money(Data.ClosingAssets.PendingDeliveryAdvances)</td></tr>
+                }
+            </tbody>
+            @if (!IsLocation)
+            {
+                <tfoot>
+                    <tr><th scope="row">Net assets</th><td>@Money(Data.OpeningAssets.NetAssets)</td><td>@Money(Data.ClosingAssets.NetAssets)</td></tr>
+                    <tr><th scope="row" colspan="2">Change in net assets</th><td>@Money(Data.AssetGrowth)</td></tr>
+                </tfoot>
+            }
+        </table>
+        <p class="px-4 py-3 text-xs text-slate-600">Opening is before @MonthDate.ToString("dd MMM"). Closing includes recorded entries through @Totals.End.ToString("dd MMM").</p>
+    </section>
+
+    <section class="panel table-scroll mb-4">
+        <div class="panel-heading"><h3>Receipts &amp; payments</h3></div>
+        <table class="data-table">
+            <thead><tr><th scope="col">Activity</th><th scope="col" class="text-right">Amount</th></tr></thead>
+            <tbody>
+                <tr><th scope="row">Sales receipts / refunds</th><td class="text-right">@Money(Totals.SalesReceipts)</td></tr>
+                <tr><th scope="row">Customer due collections</th><td class="text-right">@Money(Totals.CustomerCollections)</td></tr>
+                <tr><th scope="row">Cash received</th><td class="text-right">@Money(Totals.CashIn)</td></tr>
+                <tr><th scope="row">Cash paid out</th><td class="text-right">@Money(Totals.CashOut)</td></tr>
+                <tr><th scope="row">Money borrowed</th><td class="text-right">@Money(Totals.DebtBorrowed)</td></tr>
+                <tr><th scope="row">Debt repayments</th><td class="text-right">@Money(Totals.DebtRepaid)</td></tr>
+                <tr><th scope="row">Owner contributions</th><td class="text-right">@Money(Totals.OwnerContributions)</td></tr>
+                <tr><th scope="row">Owner withdrawals</th><td class="text-right">@Money(Totals.OwnerWithdrawals)</td></tr>
+            </tbody>
+        </table>
+    </section>
+</div>
+
+<div class="@SectionClass("suppliers")" data-finance-section="suppliers">
+    <dl class="finance-kpis mb-4">
+        <div><dt>Stock received this month</dt><dd>@Money(Data.TotalStockReceived)</dd></div>
+        <div><dt>Supplier payments this month</dt><dd>@Money(Data.TotalSupplierPaid)</dd></div>
+        <div><dt>Month-end supplier balance (all locations)</dt><dd>@Money(Data.ClosingAssets.SupplierDue)</dd></div>
+    </dl>
+    <section class="panel mb-6 table-scroll">
+        <div class="panel-heading">
+            <div>
+                <h3 class="font-semibold text-slate-900">Supplier activity</h3>
+                <p class="mt-0.5 text-xs text-slate-500">Stock and payments cover the selected month. Current balances include later activity and cover all locations.</p>
+            </div>
+        </div>
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Supplier</th>
+                    <th class="text-right">Stock received</th>
+                    <th class="text-right">Payments made</th>
+                    <th class="text-right">Current balance</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Data.Suppliers.Count == 0)
+                {
+                    <tr>
+                        <td colspan="4" class="p-4 text-center text-xs text-slate-400">No supplier deliveries or payments recorded for this month.</td>
+                    </tr>
+                }
+                else
+                {
+                    @foreach (var supplier in Data.Suppliers)
+                    {
+                        <tr>
+                            <td class="font-medium text-slate-900"><a class="text-blue-700 hover:underline" href="/suppliers/@supplier.SupplierId">@supplier.SupplierName</a></td>
+                            <td class="text-right tabular-nums">@Money(supplier.StockReceived)</td>
+                            <td class="text-right tabular-nums font-medium text-blue-700">@Money(supplier.PaymentsMade)</td>
+                            <td class="text-right tabular-nums font-semibold @(supplier.CurrentDue > 0 ? "text-rose-600" : "text-slate-700")">@Money(supplier.CurrentDue)</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+            @if (Data.Suppliers.Count > 0)
+            {
+                <tfoot>
+                    <tr>
+                        <th>Total (@Data.Suppliers.Count suppliers)</th>
+                        <td class="text-right font-bold tabular-nums">@Money(Data.Suppliers.Sum(s => s.StockReceived))</td>
+                        <td class="text-right font-bold tabular-nums text-blue-700">@Money(Data.Suppliers.Sum(s => s.PaymentsMade))</td>
+                        <td class="text-right">—</td>
+                    </tr>
+                </tfoot>
+            }
+        </table>
+    </section>
+</div>
+
+<div class="@SectionClass("activity")" data-finance-section="activity">
+    @if (ActiveTab == "activity" && WorkingDays.Length > 1)
+    {
+        <section class="panel p-4 mb-4 no-print">
+            <h2 class="mb-3 font-semibold">Daily sales and net profit</h2>
+            <div class="relative h-64">
+                <canvas id="monthly-trend-line" role="img" aria-label="Net sales and net profit over the selected month. Daily figures are in the table below."
+                        data-chart="line" data-currency="@Currency"
+                        data-labels="@JsonSerializer.Serialize(WorkingDays.Select(day => day.Date.ToString("dd MMM")))"
+                        data-datasets="@JsonSerializer.Serialize(new object[] {
+                            new { label = "Net sales", data = WorkingDays.Select(day => day.Sales).ToArray(), color = "#4f46e5" },
+                            new { label = "Net profit", data = WorkingDays.Select(day => day.NetProfit).ToArray(), color = "#047857" }
+                        })"></canvas>
+            </div>
+        </section>
+    }
+
+    <section class="relative panel table-scroll mb-4">
+        <div class="panel-heading"><h2>Daily activity</h2></div>
+        <table class="data-table compact-table monthly-activity-table">
+            <thead>
+                <tr>
+                    <th scope="col">Date</th>
+                    <th scope="col" class="text-right">Net sales</th>
+                    <th scope="col" class="text-right">Gross profit</th>
+                    <th scope="col" class="text-right">Service profit</th>
+                    <th scope="col" class="text-right">Supplier payments</th>
+                    <th scope="col" class="text-right">Expenses &amp; payroll</th>
+                    <th scope="col" class="text-right">Net profit</th>
+                    <th scope="col" class="no-print text-right" aria-label="Details"></th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (WorkingDays.Length == 0)
+                {
+                    <tr><td colspan="8">No activity recorded for this month.</td></tr>
+                }
+                @foreach (var day in WorkingDays)
+                {
+                    var dayLabel = day.Date.ToString("dd MMM, ddd");
+                    var infoId = $"finance-day-{day.Date:yyyyMMdd}";
+                    <tr @key="day.Date">
+                        <th scope="row">
+                            <a class="whitespace-nowrap text-blue-700 hover:underline" href="@($"/finance/day?date={day.Date:yyyy-MM-dd}{LocationQuery}")">@dayLabel</a>
+                        </th>
+                        <td class="text-right">@Money(day.Sales)</td>
+                        <td class="text-right">@Money(day.SalesProfit)</td>
+                        <td class="text-right">@Money(day.ServicingProfit)</td>
+                        <td class="text-right">@Money(day.SupplierPaid)</td>
+                        <td class="text-right">@Money(day.TotalSpend)</td>
+                        <td class="text-right font-semibold @(day.NetProfit < 0 ? "text-rose-700" : "")">@Money(day.NetProfit)</td>
+                        <td class="no-print text-right">
+                            <button type="button" class="finance-info-button" popovertarget="@infoId" aria-label="@($"Details for {dayLabel}")"><span aria-hidden="true">ⓘ</span></button>
+                            <section id="@infoId" popover="auto" role="dialog" aria-labelledby="@($"{infoId}-title")" class="finance-info-panel text-left">
+                                <div class="mb-3 flex items-center justify-between gap-3">
+                                    <h3 id="@($"{infoId}-title")" class="font-semibold">@dayLabel</h3>
+                                    <button type="button" class="finance-info-button" popovertarget="@infoId" popovertargetaction="hide" aria-label="Close daily details">×</button>
+                                </div>
+                                <dl class="finance-day-detail">
+                                    <dt>Expenses</dt><dd>@Money(day.Expenses)</dd>
+                                    <dt>Payroll paid</dt><dd>@Money(day.Payroll)</dd>
+                                    <dt>Stock received</dt><dd>@Money(day.StockReceived)</dd>
+                                    <dt>Stock adjustments</dt><dd>@Money(day.StockVariance)</dd>
+                                    <dt>Cash count difference</dt><dd>@Money(day.CashVariance)</dd>
+                                </dl>
+                                @if (day.ExpenseCategories.Count > 0)
+                                {
+                                    <h4 class="my-2 font-semibold">Expenses by category</h4>
+                                    <dl class="finance-day-detail">
+                                        @foreach (var category in day.ExpenseCategories)
+                                        {
+                                            <dt>@category.Name</dt><dd>@Money(category.Amount)</dd>
+                                        }
+                                    </dl>
+                                }
+                            </section>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot><tr><th scope="row">Month total</th><td class="text-right">@Money(Data.TotalSales)</td><td class="text-right">@Money(Data.SalesProfit)</td><td class="text-right">@Money(Data.ServicingProfit)</td><td class="text-right">@Money(Data.TotalSupplierPaid)</td><td class="text-right">@Money(Data.TotalSpend)</td><td class="text-right">@Money(Data.NetProfit)</td><td class="no-print"></td></tr></tfoot>
+        </table>
+    </section>
+    @if (Data.SelectedLocationName == null && Data.LocationBreakdown.Count > 0)
+    {
+        <!-- Stock Locations Multi-Store Performance Section -->
+        <section class="panel mb-6 table-scroll">
+            <div class="panel-heading">
+                <div>
+                    <h3 class="font-semibold text-slate-900">Location performance</h3>
+                    <p class="mt-0.5 text-xs text-slate-500">Sales, margins, stock deliveries, and on-hand inventory values across all shop branches and warehouses.</p>
+                </div>
+            </div>
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Store Location</th>
+                        <th class="text-right">Net Sales</th>
+                        <th class="text-right">Cost of Goods</th>
+                        <th class="text-right">Sales Profit</th>
+                        <th class="text-right">Servicing Profit</th>
+                        <th class="text-right">Margin %</th>
+                        <th class="text-right">Stock received</th>
+                        <th class="text-right">Stock Inventory Value</th>
+                        <th class="text-right no-print">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var loc in Data.LocationBreakdown)
+                    {
+                        var margin = loc.Sales > 0 ? (loc.SalesProfit / loc.Sales * 100) : 0m;
+                        <tr>
+                            <td class="font-medium text-slate-900">@loc.LocationName</td>
+                            <td class="text-right tabular-nums">@Money(loc.Sales)</td>
+                            <td class="text-right tabular-nums">@Money(loc.Cogs)</td>
+                            <td class="text-right tabular-nums font-semibold text-emerald-700">@Money(loc.SalesProfit)</td>
+                            <td class="text-right tabular-nums font-semibold text-emerald-700">@Money(loc.ServicingProfit)</td>
+                            <td class="text-right tabular-nums">@margin.ToString("0.#")%</td>
+                            <td class="text-right tabular-nums">@Money(loc.StockReceived)</td>
+                            <td class="text-right tabular-nums font-medium text-slate-900">@Money(loc.StockValue)</td>
+                            <td class="text-right no-print">
+                                <a href="@($"/finance/month?month={MonthDate:yyyy-MM}&locationId={loc.LocationId}&tab=activity")" class="text-xs font-semibold text-blue-700 hover:underline">Filter store</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th>Total (@Data.LocationBreakdown.Count @(Data.LocationBreakdown.Count == 1 ? "location" : "locations"))</th>
+                        <td class="text-right font-bold tabular-nums">@Money(Data.LocationBreakdown.Sum(l => l.Sales))</td>
+                        <td class="text-right font-bold tabular-nums">@Money(Data.LocationBreakdown.Sum(l => l.Cogs))</td>
+                        <td class="text-right font-bold tabular-nums text-emerald-700">@Money(Data.LocationBreakdown.Sum(l => l.SalesProfit))</td>
+                        <td class="text-right font-bold tabular-nums text-emerald-700">@Money(Data.LocationBreakdown.Sum(l => l.ServicingProfit))</td>
+                        <td class="text-right font-bold tabular-nums">
+                            @{
+                                var totalSales = Data.LocationBreakdown.Sum(l => l.Sales);
+                                var totalProfit = Data.LocationBreakdown.Sum(l => l.SalesProfit);
+                                var avgMargin = totalSales > 0 ? totalProfit / totalSales * 100 : 0m;
+                            }
+                            @avgMargin.ToString("0.#")%
+                        </td>
+                        <td class="text-right font-bold tabular-nums">@Money(Data.LocationBreakdown.Sum(l => l.StockReceived))</td>
+                        <td class="text-right font-bold tabular-nums">@Money(Data.LocationBreakdown.Sum(l => l.StockValue))</td>
+                        <td class="no-print"></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </section>
+    }
+</div>
+
+<div class="@SectionClass("forecast")" data-finance-section="forecast">
+    <MonthlyForecastSection Totals="Totals" Data="Data" ActiveTab="@ActiveTab" ReturnDate="ReturnDate" ShowDelivery="ShowDelivery" Mode="full" />
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ClosingTotals Totals { get; set; } = default!;
+    [Parameter, EditorRequired] public MonthlyFinanceDetails Data { get; set; } = default!;
+    [Parameter] public string ActiveTab { get; set; } = "profit";
+    [Parameter, EditorRequired] public DateOnly ReturnDate { get; set; }
+    [Parameter] public bool ShowDelivery { get; set; } = true;
+
+    private static readonly (string Slug, string Label)[] Tabs =
+    [
+        ("profit", "Profit"), ("forecast", "Forecast & pace"), ("balances", "Cash & balances"),
+        ("suppliers", "Suppliers"), ("activity", "Daily activity")
+    ];
+
+    private DailyBusinessResult[] WorkingDays = [];
+
+    protected override void OnParametersSet() => WorkingDays = Data.Days.Where(day => day.IsWorkingDay).ToArray();
+
+    private DateOnly MonthDate => Totals.Start;
+    private bool IsLocation => Data.SelectedLocationId.HasValue;
+    private string LocationQuery => $"&locationId={Data.SelectedLocationId}";
+    private decimal ClosingDrawerCash => IsLocation ? Totals.ClosingCash : Data.ClosingAssets.Cash;
+    private decimal ClosingFunds => ClosingDrawerCash + (IsLocation ? 0m : Data.ClosingAssets.Bank);
+    private string Currency => Configuration["CurrencyCode"] ?? "BDT";
+    private string Money(decimal amount) => $"{Currency} {amount:N2}";
+    private string SectionClass(string tab) => ActiveTab == tab ? "" : "finance-inactive";
+    private string MonthLink(string tab, bool allLocations = false)
+    {
+        var returnQuery = ReturnDate != MonthDate ? $"&date={ReturnDate:yyyy-MM-dd}" : "";
+        return $"/finance/month?month={MonthDate:yyyy-MM}&tab={tab}{(allLocations ? "&locationId=" : LocationQuery)}{returnQuery}";
+    }
+    private string StatementLink(string account) =>
+        $"/reports/statements/{account}?period=custom&start={Totals.Start:yyyy-MM-dd}&end={Totals.End:yyyy-MM-dd}";
+    private static string FormatSignedPercent(decimal pct) => $"{(pct >= 0 ? "+" : "")}{pct:0.#}%";
+}

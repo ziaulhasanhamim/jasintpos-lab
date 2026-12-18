@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="jas-mark-grad" x1="15%" y1="100%" x2="85%" y2="0%">
+      <stop offset="0%" stop-color="#4338CA" />
+      <stop offset="100%" stop-color="#3B82F6" />
+    </linearGradient>
+  </defs>
+  <g fill="url(#jas-mark-grad)" fill-rule="evenodd">
+    <path d="M 107 483 L 431 483 L 562 258 L 642 258 L 348 765 L 269 765 Z M 216 532 L 309 693 L 402 532 Z" />
+    <path d="M 917 541 L 593 541 L 462 766 L 382 766 L 676 259 L 755 259 Z M 808 492 L 715 331 L 622 492 Z" />
+  </g>
+</svg>

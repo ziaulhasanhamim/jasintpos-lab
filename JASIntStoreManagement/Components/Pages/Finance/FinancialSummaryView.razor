@@ -1,0 +1,391 @@
+<header class="mb-4">
+    <h2 class="text-lg font-semibold">@Data.Start.ToString("dd MMM yyyy")</h2>
+    <p class="text-sm text-slate-600">@(Data.SelectedLocationName ?? (Data.SelectedLocationId.HasValue ? "Location unavailable" : "All locations"))</p>
+    @if (Data.SelectedLocationId.HasValue)
+    {
+        <p class="mt-1 text-xs text-slate-600">Sales, expenses, stock and drawer activity are filtered. Payroll and account balances are business-wide.</p>
+    }
+</header>
+
+<dl class="day-kpis mb-5">
+    <div><dt>Net sales</dt><dd>@Money(Data.Revenue)</dd></div>
+    <div><dt>Gross profit</dt><dd>@Money(Data.Revenue - Data.Cogs)</dd></div>
+    <div><dt>Net profit</dt><dd class="@(DayNetProfit < 0 ? "text-rose-700" : "text-emerald-700")">@Money(DayNetProfit)</dd></div>
+    <div><dt>Supplier payments</dt><dd>@Money(Data.SupplierPaid)</dd></div>
+</dl>
+
+<nav class="day-tabs no-print mb-5" aria-label="Daily finance sections">
+    @foreach (var tab in Tabs)
+    {
+        <a href="@DayLink(tab.Slug)" aria-current="@(ActiveTab == tab.Slug ? "page" : null)">@tab.Label</a>
+    }
+</nav>
+
+<section id="day-profit" class="@SectionClass("profit")" aria-labelledby="day-profit-heading">
+    <h2 id="day-profit-heading" class="text-lg font-semibold mb-3">Profit</h2>
+    <section class="panel p-4 mb-4 min-w-0">
+        <h3 class="font-semibold">Profit calculation</h3>
+
+        <dl class="mt-4 space-y-2.5 text-sm">
+            <div class="flex justify-between items-center text-slate-600">
+                <span>Net sales</span>
+                <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.Revenue)</span>
+            </div>
+            <div class="flex justify-between items-center text-slate-600">
+                <span>Cost of goods sold</span>
+                <span class="font-semibold text-slate-900 tabular-nums">@Money(-Data.Cogs)</span>
+            </div>
+            <div class="flex justify-between items-center text-slate-600">
+                <span>Gross profit</span>
+                <span class="font-semibold text-emerald-700 tabular-nums">
+                    @Money(Data.Revenue - Data.Cogs)
+                    @if (Data.Revenue > 0)
+                    {
+                        <span class="ml-1 text-xs font-normal text-emerald-600">(@(((Data.Revenue - Data.Cogs) / Data.Revenue * 100).ToString("0.#"))%)</span>
+                    }
+                </span>
+            </div>
+            <div class="flex justify-between items-center text-slate-600">
+                <span>Operational expenses</span>
+                <span class="font-semibold text-slate-900 tabular-nums">@Money(-Data.Expenses)</span>
+            </div>
+            <div class="flex justify-between items-center text-slate-600">
+                <span>Payroll paid</span>
+                <span class="font-semibold text-slate-900 tabular-nums">@Money(-Data.Salaries)</span>
+            </div>
+            @if (ShowDelivery && Data.DeliveryIncome != 0)
+            {
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Delivery income</span>
+                    <span class="font-semibold text-emerald-700 tabular-nums">+@Money(Data.DeliveryIncome)</span>
+                </div>
+            }
+            @if (ShowDelivery && Data.DeliveryFines != 0)
+            {
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Delivery return fines</span>
+                    <span class="font-semibold text-emerald-700 tabular-nums">+@Money(Data.DeliveryFines)</span>
+                </div>
+            }
+            @if (Data.ServicingProfit != 0)
+            {
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Mobile servicing profit</span>
+                    <span class="font-semibold text-emerald-700 tabular-nums">+@Money(Data.ServicingProfit)</span>
+                </div>
+            }
+            @if (Data.StockVariance != 0)
+            {
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Stock adjustments</span>
+                    <span class="font-semibold tabular-nums @(Data.StockVariance >= 0 ? "text-emerald-700" : "text-rose-600")">@Money(Data.StockVariance)</span>
+                </div>
+            }
+            @if (CashVarianceAmount != 0)
+            {
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Cash @(CashVarianceAmount < 0 ? "shortage (loss)" : "overage (gain)")</span>
+                    <span class="font-semibold tabular-nums @(CashVarianceAmount >= 0 ? "text-emerald-700" : "text-rose-600")">@Money(CashVarianceAmount)</span>
+                </div>
+            }
+        </dl>
+
+        <div class="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3 flex justify-between items-center">
+            <div>
+                <span class="text-xs font-semibold uppercase tracking-wider text-emerald-800">Net Profit</span>
+            </div>
+            <div class="text-xl font-bold tracking-tight tabular-nums @(DayNetProfit >= 0 ? "text-emerald-700" : "text-rose-600")">
+                @Money(DayNetProfit)
+            </div>
+        </div>
+    </section>
+    @if (Data.Daily is { } operating)
+    {
+        <DailyOperatingCosts Data="operating" Date="Data.Start" />
+    }
+    @if (Data.SelectedLocationName == null && Data.LocationBreakdown.Count > 0)
+    {
+        <!-- Stock Locations Multi-Store Performance Section for Day -->
+        <section class="panel mb-6 table-scroll">
+            <div class="panel-heading">
+                <div>
+                    <h3 class="font-semibold text-slate-900">Location performance</h3>
+                    <p class="mt-0.5 text-xs text-slate-500">Sales, margins, stock deliveries, and on-hand inventory values across all shop branches today.</p>
+                </div>
+            </div>
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Store Location</th>
+                        <th class="text-right">Net Sales</th>
+                        <th class="text-right">Cost of Goods</th>
+                        <th class="text-right">Sales Profit</th>
+                        <th class="text-right">Margin %</th>
+                        <th class="text-right">Stock received</th>
+                        <th class="text-right">Stock Inventory Value</th>
+                        <th class="text-right no-print">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var loc in Data.LocationBreakdown)
+                    {
+                        var margin = loc.Sales > 0 ? (loc.SalesProfit / loc.Sales * 100) : 0m;
+                        <tr>
+                            <td class="font-medium text-slate-900">@loc.LocationName</td>
+                            <td class="text-right tabular-nums">@Money(loc.Sales)</td>
+                            <td class="text-right tabular-nums">@Money(loc.Cogs)</td>
+                            <td class="text-right tabular-nums font-semibold text-emerald-700">@Money(loc.SalesProfit)</td>
+                            <td class="text-right tabular-nums">@margin.ToString("0.#")%</td>
+                            <td class="text-right tabular-nums">@Money(loc.StockReceived)</td>
+                            <td class="text-right tabular-nums font-medium text-slate-900">@Money(loc.StockValue)</td>
+                            <td class="text-right no-print">
+                                <a href="@($"/finance/day?date={Data.Start:yyyy-MM-dd}&locationId={loc.LocationId}")" class="text-xs font-semibold text-blue-700 hover:underline">Filter store</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th>Total (@Data.LocationBreakdown.Count @(Data.LocationBreakdown.Count == 1 ? "location" : "locations"))</th>
+                        <td class="text-right font-bold tabular-nums">@Money(Data.LocationBreakdown.Sum(l => l.Sales))</td>
+                        <td class="text-right font-bold tabular-nums">@Money(Data.LocationBreakdown.Sum(l => l.Cogs))</td>
+                        <td class="text-right font-bold tabular-nums text-emerald-700">@Money(Data.LocationBreakdown.Sum(l => l.SalesProfit))</td>
+                        <td class="text-right font-bold tabular-nums">
+                            @{
+                                var totalSales = Data.LocationBreakdown.Sum(l => l.Sales);
+                                var totalProfit = Data.LocationBreakdown.Sum(l => l.SalesProfit);
+                                var avgMargin = totalSales > 0 ? totalProfit / totalSales * 100 : 0m;
+                            }
+                            @avgMargin.ToString("0.#")%
+                        </td>
+                        <td class="text-right font-bold tabular-nums">@Money(Data.LocationBreakdown.Sum(l => l.StockReceived))</td>
+                        <td class="text-right font-bold tabular-nums">@Money(Data.LocationBreakdown.Sum(l => l.StockValue))</td>
+                        <td class="no-print"></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </section>
+    }
+</section>
+
+<section id="day-payments" class="@SectionClass("payments")" aria-labelledby="day-payments-heading">
+    <h2 id="day-payments-heading" class="text-lg font-semibold mb-3">Payment activity</h2>
+    @if (Data.SelectedLocationId.HasValue)
+    {
+        <p class="mb-3 text-sm text-slate-600">The location filter shows drawer activity for this location. Select All locations to include bank and digital movements.</p>
+    }
+    <div class="grid gap-4 lg:grid-cols-2">
+        <section class="panel p-4 min-w-0">
+            <h3 class="font-semibold">Receipts &amp; payments</h3>
+
+            <dl class="mt-4 space-y-2.5 text-sm">
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Sales receipts / refunds</span>
+                    <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.SalesReceipts)</span>
+                </div>
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Customer due collections</span>
+                    <span class="font-semibold text-emerald-700 tabular-nums">@Money(Data.CustomerCollections)</span>
+                </div>
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Stock received / returned</span>
+                    <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.PurchaseTotal)</span>
+                </div>
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Supplier payments</span>
+                    <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.SupplierPaid)</span>
+                </div>
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Salary / advance / bonus payouts</span>
+                    <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.PayrollPaid)</span>
+                </div>
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>New employee advances</span>
+                    <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.AdvancesPaid)</span>
+                </div>
+                @if (Data.DebtBorrowed != 0 || Data.DebtRepaid != 0)
+                {
+                    <div class="flex justify-between items-center text-slate-600">
+                        <span>Money borrowed</span>
+                        <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.DebtBorrowed)</span>
+                    </div>
+                    <div class="flex justify-between items-center text-slate-600">
+                        <span>Debt repayments</span>
+                        <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.DebtRepaid)</span>
+                    </div>
+                }
+            </dl>
+        </section>
+        <section class="panel p-4 min-w-0">
+            <h3 class="font-semibold">Owner funding</h3>
+
+            <dl class="mt-4 space-y-2.5 text-sm">
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Owner contributions</span>
+                    <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.OwnerContributions)</span>
+                </div>
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Owner withdrawals</span>
+                    <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.OwnerWithdrawals)</span>
+                </div>
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Net owner funding</span>
+                    <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.OwnerContributions - Data.OwnerWithdrawals)</span>
+                </div>
+            </dl>
+        </section>
+    </div>
+    @if (Data.Daily is { } daily)
+    {
+        <DailyBreakdown Data="daily" ShowDelivery="ShowDelivery" />
+    }
+</section>
+
+<section id="day-drawers" class="@SectionClass("drawers")" aria-labelledby="day-drawers-heading">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 id="day-drawers-heading" class="text-lg font-semibold">Drawer reconciliation</h2>
+        <div class="no-print flex flex-wrap gap-2">
+            <a href="/cash-drawer" class="btn-secondary">Cash drawers &amp; counts</a>
+            @if (!Data.SelectedLocationId.HasValue)
+            {
+                <a href="@StatementLink("cash")" class="btn-secondary">Cash statement</a>
+                <a href="@StatementLink("bank")" class="btn-secondary">Bank statement</a>
+            }
+            <a href="/admin/date-corrections" class="btn-secondary">Date corrections</a>
+        </div>
+    </div>
+    @if (Data.Locations.Count > 0)
+    {
+        <section class="panel mb-6 table-scroll">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Cash location</th>
+                        <th>Status</th>
+                        <th class="text-right">Opening</th>
+                        <th class="text-right">Expected</th>
+                        <th class="text-right">Counted</th>
+                        <th class="text-right">Difference</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var location in Data.Locations)
+                    {
+                        <tr>
+                            <td>
+                                <a href="@DrawerLink(location)" class="text-blue-700">@location.Location</a>
+                            </td>
+                            <td>@location.Status</td>
+                            <td class="text-right">@Money(location.Opening)</td>
+                            <td class="text-right">@Money(location.Expected)</td>
+                            <td class="text-right">@(location.Counted is not null ? Money(location.Counted.Value) : "—")</td>
+                            <td class="text-right"><span class="font-semibold @(location.Difference is < 0 ? "text-rose-700" : location.Difference is > 0 ? "text-emerald-700" : "")">@(location.Difference is not null ? Money(location.Difference.Value) : "—")</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </section>
+    }
+    <div class="grid gap-4 lg:grid-cols-2">
+        <section class="panel p-4 min-w-0">
+            <h3 class="font-semibold">@(Data.SelectedLocationId.HasValue ? "Drawer balances" : "Drawer & bank balances")</h3>
+
+            <dl class="mt-4 space-y-2.5 text-sm">
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Closing drawer cash</span>
+                    <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.CountedCash ?? Data.ClosingCash)</span>
+                </div>
+                @if (!Data.SelectedLocationId.HasValue)
+                {
+                    <div class="flex justify-between items-center text-slate-600">
+                        <span>Bank / digital closing balance</span>
+                        <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.ClosingBank)</span>
+                    </div>
+                    <div class="flex justify-between items-center text-slate-600">
+                        <span>Opening bank</span>
+                        <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.OpeningBank)</span>
+                    </div>
+                }
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Cash received (inflow)</span>
+                    <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.CashIn)</span>
+                </div>
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Cash paid out (outflow)</span>
+                    <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.CashOut)</span>
+                </div>
+                @if (Data.CashVariance != 0)
+                {
+                    <div class="flex justify-between items-center text-slate-600">
+                        <span>Cash count shortages / overages</span>
+                        <span class="font-semibold tabular-nums @(Data.CashVariance >= 0 ? "text-emerald-700" : "text-rose-600")">@Money(Data.CashVariance)</span>
+                    </div>
+                }
+            </dl>
+
+            @if (!Data.SelectedLocationId.HasValue)
+            {
+                <div class="mt-4 rounded-xl border border-cyan-100 bg-cyan-50/60 p-3 flex justify-between items-center">
+                    <div>
+                        <span class="text-xs font-semibold uppercase tracking-wider text-cyan-800">Closing funds</span>
+                            </div>
+                    <div class="text-xl font-bold tracking-tight text-cyan-900 tabular-nums">
+                        @Money(TotalClosingFunds)
+                    </div>
+                </div>
+            }
+        </section>
+        <section class="panel p-4 min-w-0">
+            <h3 class="font-semibold">Financial position</h3>
+            @if (Data.SelectedLocationId.HasValue)
+            {
+                <p class="mt-1 text-xs text-slate-600">Stock is location-specific. Receivables, payables and loans cover all locations.</p>
+            }
+
+            <dl class="mt-4 space-y-2.5 text-sm">
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Supplier due / payable</span>
+                    <span class="font-semibold text-rose-600 tabular-nums">@Money(Data.SupplierDue)</span>
+                </div>
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Customer due / receivable</span>
+                    <span class="font-semibold text-emerald-700 tabular-nums">@Money(Data.CustomerDue)</span>
+                </div>
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Stock at cost</span>
+                    <span class="font-semibold text-slate-900 tabular-nums">@Money(Data.StockValue)</span>
+                </div>
+                <div class="flex justify-between items-center text-slate-600">
+                    <span>Outstanding lender debt</span>
+                    <span class="font-semibold text-rose-600 tabular-nums">@Money(Data.OutstandingDebt)</span>
+                </div>
+            </dl>
+        </section>
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ClosingTotals Data { get; set; } = default!;
+
+    [Parameter] public string ActiveTab { get; set; } = "profit";
+
+    [Parameter] public bool ShowDelivery { get; set; } = true;
+
+    private static readonly (string Slug, string Label)[] Tabs =
+    [
+        ("profit", "Profit"), ("payments", "Payment activity"), ("drawers", "Drawer reconciliation")
+    ];
+
+    private string DayLink(string tab) =>
+        $"/finance/day?date={Data.Start:yyyy-MM-dd}&tab={tab}&locationId={Data.SelectedLocationId}";
+    private string SectionClass(string tab) => ActiveTab == tab ? "mb-6" : "mb-6 day-inactive";
+    private decimal TotalClosingFunds => (Data.CountedCash ?? Data.ClosingCash) + Data.ClosingBank;
+    private decimal CashVarianceAmount => FinanceProfit.CashVariance(Data);
+    private decimal DayNetProfit => FinanceProfit.Net(Data);
+    private string Money(decimal amount) => $"{Configuration["CurrencyCode"] ?? "BDT"} {amount:N2}";
+    private string DrawerLink(LocationCashClosing location) => location.SessionId is { } sessionId
+        ? $"/cash-drawer?view=history&sessionId={sessionId}"
+        : $"/cash-drawer?view=counts&from={Data.Start:yyyy-MM-dd}&to={Data.Start:yyyy-MM-dd}";
+    private string StatementLink(string account) =>
+        $"/reports/statements/{account}?period=custom&start={Data.Start:yyyy-MM-dd}&end={Data.End:yyyy-MM-dd}";
+}

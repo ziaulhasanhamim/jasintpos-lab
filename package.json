@@ -1,0 +1,11 @@
+{
+  "scripts": {
+    "css:build": "tailwindcss -i JASIntStoreManagement/wwwroot/css/main.css -o JASIntStoreManagement/wwwroot/tailwind.css --minify",
+    "css:watch": "tailwindcss -i JASIntStoreManagement/wwwroot/css/main.css -o JASIntStoreManagement/wwwroot/tailwind.css --watch"
+  },
+  "dependencies": {
+    "@tailwindcss/cli": "^4.3.3",
+    "chart.js": "^4.6.1",
+    "tailwindcss": "^4.3.3"
+  }
+}

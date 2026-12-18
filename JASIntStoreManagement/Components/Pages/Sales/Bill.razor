@@ -1,0 +1,717 @@
+@page "/sales/{Id:int}/bill"
+@page "/sales/bill/{Id:int}"
+@attribute [Authorize(Policy = AppPolicies.MakeSales)]
+@attribute [StreamRendering]
+@inject SalesService Sales
+@inject RecordAdministration Records
+@inject AppSettingsService AppSettings
+@using System.ComponentModel.DataAnnotations
+
+<PageTitle>Invoice #@Id · @(Configuration["StoreName"] ?? "JAS International")</PageTitle>
+
+<div class="page-heading no-print">
+    <div class="flex flex-wrap items-center justify-between gap-4 w-full">
+        <div>
+            <h1 class="text-2xl font-bold text-slate-900">Invoice #@Id</h1>
+            <p class="text-xs text-slate-500">Commercial Sales Bill & Receipt</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <!-- Format View Toggle -->
+            <div class="inline-flex flex-wrap rounded-xl bg-slate-100 p-1 text-xs font-semibold text-slate-600 max-w-full">
+                <button type="button" data-view-mode="a4" class="rounded-lg px-3 py-1.5 transition-colors bg-white text-slate-900 shadow-sm">
+                    Full A4 Invoice
+                </button>
+                <button type="button" data-view-mode="thermal" class="rounded-lg px-3 py-1.5 transition-colors text-slate-600 hover:text-slate-900">
+                    Thermal Receipt (80mm)
+                </button>
+            </div>
+
+            <a href="/sales" class="btn-secondary">New sale</a>
+
+            @if (Data?.IsVoided != true)
+            {
+                <button type="button" class="btn-primary" data-print="a4">
+                    <Icon Name="printer" />
+                    Print Invoice (A4)
+                </button>
+                <button type="button" class="btn-secondary" data-print="thermal">
+                    <Icon Name="printer" />
+                    Print Receipt (80mm)
+                </button>
+            }
+            else
+            {
+                <span class="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-500">
+                    <Icon Name="lock" />
+                    Printing Disabled (Voided)
+                </span>
+            }
+        </div>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <div class="mb-5 rounded-xl border border-rose-300 bg-rose-50 p-4 text-rose-800 shadow-sm flex items-center justify-between no-print" role="alert">
+        <div class="flex items-center gap-2">
+            <Icon Name="alert" Class="text-rose-600 h-5 w-5 shrink-0" />
+            <span class="text-xs font-semibold">@ErrorMessage</span>
+        </div>
+        <button type="button" class="text-rose-500 hover:text-rose-700" onclick="this.parentElement.remove()" aria-label="Dismiss error">
+            <Icon Name="close" Class="h-4 w-4" />
+        </button>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(SuccessMessage))
+{
+    <div class="mb-5 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-emerald-800 shadow-sm flex items-center justify-between no-print" role="status">
+        <div class="flex items-center gap-2">
+            <Icon Name="check" Class="text-emerald-600 h-5 w-5 shrink-0" />
+            <span class="text-xs font-semibold">@SuccessMessage</span>
+        </div>
+        <button type="button" class="text-emerald-500 hover:text-emerald-700" onclick="this.parentElement.remove()" aria-label="Dismiss message">
+            <Icon Name="close" Class="h-4 w-4" />
+        </button>
+    </div>
+}
+
+<div class="flex items-center gap-2 mb-5 no-print">
+    @if (Data?.CanVoid == true)
+    {
+        <button type="button" class="btn-secondary text-rose-600 border-rose-200 hover:bg-rose-50 inline-flex items-center gap-2"
+                onclick="document.getElementById('void-sale-modal')?.classList.remove('hidden')">
+            <Icon Name="trash" />
+            Void sale
+        </button>
+    }
+    <AuthorizeView Policy="@AppPolicies.ManageUsers">
+        <a href="@($"/admin/records/sale/{Id}/edit")" class="btn-secondary inline-flex items-center gap-2">
+            <Icon Name="edit" />
+            Admin correction / delete
+        </a>
+    </AuthorizeView>
+</div>
+
+@if (Data?.CanVoid == true)
+{
+    <div id="void-sale-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+        <div class="panel max-w-md w-full p-6 shadow-2xl bg-white rounded-2xl border border-slate-200">
+            <div class="flex items-center justify-between mb-2">
+                <h3 class="text-lg font-bold text-slate-900">Void Invoice #@Id</h3>
+                <button type="button" class="text-slate-400 hover:text-slate-600" onclick="document.getElementById('void-sale-modal')?.classList.add('hidden')" aria-label="Close modal">
+                    <Icon Name="close" Class="h-5 w-5" />
+                </button>
+            </div>
+            <p class="text-xs text-slate-500 mb-4">
+                Are you sure you want to void this sale? All inventory and payment postings will be reversed as of the original sale date and time.
+            </p>
+            <form method="post" @formname="void-sale" @onsubmit="VoidSaleAsync" data-enhance>
+                <AntiforgeryToken />
+                <input type="hidden" name="ExpectedRevision" value="@Data.Revision" />
+                <label class="field-label text-xs mb-1" for="void-reason">Reason for voiding</label>
+                <input id="void-reason" name="VoidReason" @bind="VoidReason" class="field text-xs w-full mb-4" placeholder="e.g. Cashier error, customer returned..." required />
+                <div class="flex items-center justify-end gap-2">
+                    <button type="button" class="btn-secondary" onclick="document.getElementById('void-sale-modal')?.classList.add('hidden')">Cancel</button>
+                    <button type="submit" class="btn-danger bg-rose-600 hover:bg-rose-700 text-white font-semibold px-4 py-2 rounded-xl text-xs">Confirm Void</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+
+@if (Loading)
+{
+    <LoadingPanel Message="Loading invoice…" />
+}
+else if (Data is null)
+{
+    <p class="text-slate-500">Invoice not found or unavailable to your account.</p>
+}
+else
+{
+    @if (Data.IsVoided)
+    {
+        <div class="mb-5 rounded-xl border border-rose-300 bg-rose-50 p-4 text-rose-800 shadow-sm flex items-center justify-between no-print">
+            <div class="flex items-center gap-3">
+                <Icon Name="trash" Class="text-rose-600 h-6 w-6 shrink-0" />
+                <div>
+                    <strong class="text-base font-bold uppercase tracking-wide">Transaction Voided / Reversed</strong>
+                    <p class="text-xs text-rose-700">This sale was officially voided@(Data.VoidedAt is not null ? $" on {Data.VoidedAt.Value.ToBusinessTime(Configuration):dd MMM yyyy, HH:mm}" : ""). All inventory and payment postings have been reversed.</p>
+                </div>
+            </div>
+            <span class="rounded bg-rose-200 px-3 py-1 text-xs font-bold uppercase tracking-wider text-rose-900">Voided</span>
+        </div>
+    }
+    else if (Data.IsPendingDelivery)
+    {
+        <div class="mb-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 shadow-sm flex flex-wrap items-center justify-between gap-3 no-print">
+            <div class="flex items-center gap-3">
+                <Icon Name="alert" Class="text-amber-600 h-6 w-6 shrink-0" />
+                <div>
+                    <strong class="text-base font-bold uppercase tracking-wide">Pending Delivery (In Transit)</strong>
+                    <p class="text-xs text-amber-800">Inventory is reserved for courier delivery. Sales revenue and customer ledger post once marked delivered.</p>
+                </div>
+            </div>
+            @if (OnlineDeliveryEnabled)
+            {
+                <AuthorizeView Policy="@AppPolicies.ManagePaymentClearing">
+                    <a href="/finance/cod-clearing" class="btn-secondary text-xs">Manage in COD &amp; Delivery Clearing &rarr;</a>
+                </AuthorizeView>
+            }
+        </div>
+    }
+    else if (Data.IsDeliveryReturned)
+    {
+        <div class="mb-5 rounded-xl border border-rose-200 bg-rose-50/70 p-4 text-rose-900 shadow-sm flex flex-wrap items-center justify-between gap-3 no-print">
+            <div class="flex items-center gap-3">
+                <Icon Name="history" Class="text-rose-600 h-6 w-6 shrink-0" />
+                <div>
+                    <strong class="text-base font-bold uppercase tracking-wide">Delivery Returned (RTO)</strong>
+                    <p class="text-xs text-rose-800">
+                        Returned to stock@(Data.DeliveryReturnedAt is not null ? $" on {Data.DeliveryReturnedAt.Value.ToBusinessTime(Configuration):dd MMM yyyy, HH:mm}" : "").
+                        Refunded: @Data.DeliveryReturnRefund.ToString("N2") · Courier charge: @Data.DeliveryReturnCourierCost.ToString("N2") · Cancellation fine: @Data.DeliveryReturnFine.ToString("N2")
+                        @(!string.IsNullOrWhiteSpace(Data.DeliveryReturnNotes) ? $" · {Data.DeliveryReturnNotes}" : "")
+                    </p>
+                </div>
+            </div>
+            <span class="rounded bg-rose-200 px-3 py-1 text-xs font-bold uppercase tracking-wider text-rose-900">Returned</span>
+        </div>
+    }
+
+    <!-- ========================================== -->
+    <!-- 1. PROFESSIONAL FULL A4 INVOICE FORMAT     -->
+    <!-- ========================================== -->
+    <article id="invoice-a4-sheet" class="invoice-sheet w-full max-w-full overflow-hidden rounded-xl p-3.5 sm:p-10 border border-slate-200 relative block print:overflow-visible print:border-none print:shadow-none print:rounded-none print:p-0 print:m-0 print:bg-white">
+        @if (Data.IsVoided)
+        {
+            <div class="mb-6 rounded border-2 border-dashed border-rose-600 bg-rose-50/80 p-2 text-center font-bold uppercase tracking-widest text-rose-700">
+                *** VOIDED TRANSACTION ***
+            </div>
+        }
+
+        <!-- Top Header: Official Brand Logo on Left, Store Contact Details on Right -->
+        <div class="invoice-header flex flex-col sm:flex-row justify-between items-start gap-4">
+            <div class="flex items-center gap-3 sm:gap-3.5 min-w-0 max-w-full">
+                <img src="/images/jas-logo-icon.png" alt="Logo" class="h-12 w-12 sm:h-16 sm:w-16 object-contain shrink-0" />
+                <div class="min-w-0">
+                    <h2 class="text-xl sm:text-3xl font-black tracking-tight text-slate-900 uppercase font-sans leading-tight break-words">
+                        @(Configuration["StoreName"] ?? "JAS INTERNATIONAL")
+                    </h2>
+                    @{
+                        var storeWebsite = Configuration["Store:Website"] ?? "www.jasinternational.com.bd";
+                    }
+                    @if (!string.IsNullOrWhiteSpace(storeWebsite))
+                    {
+                        <p class="text-xs font-semibold text-sky-600 tracking-wide mt-1">
+                            @storeWebsite
+                        </p>
+                    }
+                </div>
+            </div>
+
+            <div class="text-left sm:text-right text-xs leading-relaxed text-slate-600 min-w-0 max-w-full break-words">
+                <strong class="text-sm font-bold text-slate-900 block">@(Configuration["StoreName"] ?? "JAS International")</strong>
+                @if (!string.IsNullOrWhiteSpace(Configuration["Store:Address"] ?? "Khulna Shopping Complex, Shop 40/41, 3rd Floor"))
+                {
+                    <p>@(Configuration["Store:Address"] ?? "Khulna Shopping Complex, Shop 40/41, 3rd Floor")</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(Configuration["Store:City"] ?? "Khulna 9100, Bangladesh"))
+                {
+                    <p>@(Configuration["Store:City"] ?? "Khulna 9100, Bangladesh")</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(Configuration["Store:Phone"] ?? "01711465078"))
+                {
+                    <p class="font-bold text-slate-800">Phone: @(Configuration["Store:Phone"] ?? "01711465078")</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(Configuration["Store:Email"] ?? "info@jasinternational.com.bd"))
+                {
+                    <p class="text-sky-600 font-medium">@(Configuration["Store:Email"] ?? "info@jasinternational.com.bd")</p>
+                }
+            </div>
+        </div>
+
+        <!-- Cyan/Sky-Blue Horizontal Accent Divider -->
+        <div class="my-5 border-b-2 border-sky-400"></div>
+
+        <!-- Meta Section: Customer Info (Left) & Invoice Identifier (Right) -->
+        <section class="invoice-meta grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 items-start">
+            <div class="border-l-4 border-sky-600 pl-3 min-w-0">
+                <span class="block text-[11px] font-bold tracking-widest text-slate-400 uppercase">INVOICE TO:</span>
+                <strong class="block text-lg sm:text-xl font-black text-slate-900 mt-0.5 break-words">@(Data.Customer ?? "Walk-in Customer")</strong>
+                @if (!string.IsNullOrWhiteSpace(Data.CustomerAddress))
+                {
+                    <p class="text-xs text-slate-600 mt-0.5">@Data.CustomerAddress</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(Data.CustomerPhone))
+                {
+                    <p class="text-xs font-semibold text-slate-800 mt-0.5">@Data.CustomerPhone</p>
+                }
+            </div>
+
+            <div class="text-left sm:text-right min-w-0">
+                <h3 class="text-xl sm:text-3xl font-black text-sky-600 tracking-tight">INVOICE : @Data.Id</h3>
+                <p class="text-xs text-slate-700 mt-1">Date of Invoice: <span class="font-bold text-slate-900">@Data.At.ToBusinessTime(Configuration).ToString("dd/MM/yyyy")</span></p>
+                <p class="text-xs text-slate-500 mt-0.5">Time: @Data.At.ToBusinessTime(Configuration).ToString("hh:mm:ss tt") · Sold by: <span class="font-medium text-slate-800">@Data.Cashier</span></p>
+                @if (!string.IsNullOrWhiteSpace(Data.DeliveryCourier) || !string.IsNullOrWhiteSpace(Data.TrackingNumber))
+                {
+                    <p class="text-xs text-slate-700 mt-1">
+                        @if (!string.IsNullOrWhiteSpace(Data.DeliveryCourier))
+                        {
+                            <span>Courier: <strong class="text-slate-900">@Data.DeliveryCourier</strong></span>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(Data.DeliveryCourier) && !string.IsNullOrWhiteSpace(Data.TrackingNumber))
+                        {
+                            <span> · </span>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(Data.TrackingNumber))
+                        {
+                            <span>Tracking: <strong class="font-mono text-slate-900">@Data.TrackingNumber</strong></span>
+                        }
+                    </p>
+                }
+            </div>
+        </section>
+
+        <!-- Line Items Table (with Multi-Page Repeat Header Support) -->
+        <div class="w-full overflow-x-auto print:overflow-visible mt-5 sm:mt-6">
+            <table class="invoice-table w-full text-[11px] sm:text-xs border-collapse">
+                <thead>
+                    <tr class="border-y-2 border-black font-bold text-slate-900 uppercase tracking-wider">
+                        <th class="py-2 px-1 sm:py-2.5 sm:px-3 text-left w-6 sm:w-10">#</th>
+                        <th class="py-2 px-1.5 sm:py-2.5 sm:px-3 text-left">DESCRIPTION</th>
+                        <th class="py-2 px-1 sm:py-2.5 sm:px-3 text-center sm:w-24 whitespace-nowrap"><span class="sm:hidden">QTY</span><span class="hidden sm:inline">QUANTITY</span></th>
+                        <th class="py-2 px-1 sm:py-2.5 sm:px-3 text-right sm:w-28 whitespace-nowrap"><span class="sm:hidden">PRICE</span><span class="hidden sm:inline">UNIT PRICE</span></th>
+                        <th class="py-2 px-1 sm:py-2.5 sm:px-3 text-right sm:w-28 whitespace-nowrap">TOTAL</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200">
+                    @{
+                        int index = 1;
+                        decimal totalQty = 0;
+                    }
+                    @foreach (var line in Data.Lines)
+                    {
+                        totalQty += line.Quantity;
+                        <tr class="text-slate-800">
+                            <td class="py-2 px-1 sm:py-2.5 sm:px-3 text-left font-medium align-top">@(index++)</td>
+                            <td class="py-2 px-1.5 sm:py-2.5 sm:px-3 text-left font-semibold break-words align-top">
+                                <span class="text-slate-900">@line.Name</span>
+                                @if (!string.IsNullOrWhiteSpace(line.Warranty))
+                                {
+                                    <span class="inline-block ml-1.5 sm:ml-2 rounded bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[10px] font-medium text-sky-800 whitespace-nowrap">ⓦ @line.Warranty</span>
+                                }
+                            </td>
+                            <td class="py-2 px-1 sm:py-2.5 sm:px-3 text-center font-medium whitespace-nowrap align-top tabular-nums">@line.Quantity.ToString("0.###")</td>
+                            <td class="py-2 px-1 sm:py-2.5 sm:px-3 text-right font-medium whitespace-nowrap align-top font-mono tabular-nums">@line.UnitPrice.ToString("N2")</td>
+                            <td class="py-2 px-1 sm:py-2.5 sm:px-3 text-right font-bold text-slate-900 whitespace-nowrap align-top font-mono tabular-nums">
+                                @(line.Total < 0 ? $"-{Math.Abs(line.Total):N2}" : line.Total.ToString("N2"))
+                            </td>
+                        </tr>
+                    }
+                    <tr class="border-t-2 border-b-2 border-black font-bold text-slate-900 bg-white">
+                        <td colspan="2" class="py-2 px-1.5 sm:py-2.5 sm:px-3 text-right text-[11px] sm:text-xs uppercase tracking-wider font-bold">TOTAL QNTY</td>
+                        <td class="py-2 px-1 sm:py-2.5 sm:px-3 text-center font-black text-xs sm:text-sm tabular-nums whitespace-nowrap">@totalQty.ToString("0.###")</td>
+                        <td class="py-2 px-1 sm:py-2.5 sm:px-3"></td>
+                        <td class="py-2 px-1 sm:py-2.5 sm:px-3 text-right font-black text-xs sm:text-sm font-mono tabular-nums whitespace-nowrap text-slate-900">@Data.Subtotal.ToString("N2")</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- 1. Financial Breakdown Section (Strictly below line items, aligned right) -->
+        <div class="invoice-financial-section mt-5 flex justify-end">
+            <div class="w-full sm:w-80 ml-auto">
+                <table class="w-full text-xs font-medium text-slate-700">
+                    <tr class="border-b border-slate-200">
+                        <td class="py-1.5 text-left uppercase text-slate-600 font-semibold">SUB TOTAL</td>
+                        <td class="py-1.5 text-right font-mono font-bold text-slate-900">@Data.Subtotal.ToString("N2")</td>
+                    </tr>
+                    @if (Data.Discount > 0)
+                    {
+                        <tr class="border-b border-slate-200 text-rose-600">
+                            <td class="py-1.5 text-left uppercase font-semibold">DISCOUNT</td>
+                            <td class="py-1.5 text-right font-mono font-bold">-@Data.Discount.ToString("N2")</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        <tr class="border-b border-slate-200 text-slate-400">
+                            <td class="py-1.5 text-left uppercase font-medium">DISCOUNT</td>
+                            <td class="py-1.5 text-right font-mono">0.00</td>
+                        </tr>
+                    }
+                    @if (Data.DeliveryCharge > 0)
+                    {
+                        <tr class="border-b border-slate-200">
+                            <td class="py-1.5 text-left uppercase text-slate-600 font-semibold">DELIVERY CHARGE</td>
+                            <td class="py-1.5 text-right font-mono font-bold text-slate-900">@Data.DeliveryCharge.ToString("N2")</td>
+                        </tr>
+                    }
+                    <tr class="border-b border-slate-200">
+                        <td class="py-1.5 text-left uppercase text-slate-600 font-semibold">INVOICE TOTAL</td>
+                        <td class="py-1.5 text-right font-mono font-bold text-slate-900">@Data.Total.ToString("N2")</td>
+                    </tr>
+                    <tr class="border-b border-slate-200">
+                        <td class="py-1.5 text-left uppercase text-slate-600 font-semibold">PREVIOUS DUES</td>
+                        <td class="py-1.5 text-right font-mono font-bold text-slate-900">@Data.PreviousDue.ToString("N2")</td>
+                    </tr>
+                    <tr class="border-b border-slate-200">
+                        <td class="py-1.5 text-left uppercase text-slate-800 font-bold">GRAND TOTAL</td>
+                        <td class="py-1.5 text-right font-mono font-bold text-slate-900">@((Data.Total + Data.PreviousDue).ToString("N2"))</td>
+                    </tr>
+                    @{
+                        var collectedPayments = Data.Payments
+                            .Where(p => p.Method != PaymentMethod.CashOnDelivery)
+                            .GroupBy(p => p.Method)
+                            .Select(g => new { Method = g.Key, Amount = g.Sum(x => x.Amount) })
+                            .Where(g => g.Amount != 0)
+                            .ToArray();
+                        var collectedPaid = collectedPayments.Sum(p => p.Amount);
+                        var codAmount = Data.IsPendingDelivery
+                            ? Data.PendingCodAmount
+                            : Data.Payments.Where(p => p.Method == PaymentMethod.CashOnDelivery).Sum(p => p.Amount);
+                        var showBreakdown = ShowPaymentBreakdownOnBill && collectedPayments.Length > 0;
+                    }
+                    <tr class="@(showBreakdown ? "border-b-0" : "border-b border-slate-200")">
+                        <td class="@(showBreakdown ? "pt-1.5 pb-0.5" : "py-1.5") text-left uppercase text-slate-600 font-semibold">PAYMENT</td>
+                        <td class="@(showBreakdown ? "pt-1.5 pb-0.5" : "py-1.5") text-right font-mono font-bold text-slate-900">@collectedPaid.ToString("N2")</td>
+                    </tr>
+                    @if (showBreakdown)
+                    {
+                        @for (var i = 0; i < collectedPayments.Length; i++)
+                        {
+                            var p = collectedPayments[i];
+                            var isLast = i == collectedPayments.Length - 1;
+                            <tr class="@(isLast ? "border-b border-slate-200" : "") text-slate-500 text-[11px]">
+                                <td class="@(isLast ? "pt-0.5 pb-1.5" : "py-0.5") text-left pl-4">
+                                    <span class="text-slate-400 mr-1">↳</span>@PaymentMethods.DisplayName(p.Method)
+                                </td>
+                                <td class="@(isLast ? "pt-0.5 pb-1.5" : "py-0.5") text-right font-mono text-slate-500">@p.Amount.ToString("N2")</td>
+                            </tr>
+                        }
+                    }
+                </table>
+
+                @{
+                    var presentDue = Data.IsPendingDelivery
+                        ? Math.Max(0m, Data.Total + Data.PreviousDue - collectedPaid - codAmount)
+                        : (Data.IsDeliveryReturned || Data.IsVoided)
+                            ? Data.PreviousDue
+                            : Data.Total + Data.PreviousDue - Data.Paid;
+                }
+                <div class="mt-2.5 pt-2 border-t-2 border-black space-y-1">
+                    @if (codAmount > 0)
+                    {
+                        <div class="flex justify-between items-center gap-2">
+                            <span class="text-sm sm:text-base font-black text-amber-700 tracking-tight uppercase">CASH ON DELIVERY, COLLECT</span>
+                            <span class="text-sm sm:text-base font-black text-amber-700 font-mono whitespace-nowrap">@codAmount.ToString("N2")</span>
+                        </div>
+                        @if (presentDue > 0)
+                        {
+                            <div class="flex justify-between items-center gap-2 text-xs font-bold text-emerald-700">
+                                <span class="uppercase">PRESENT DUES</span>
+                                <span class="font-mono whitespace-nowrap">@presentDue.ToString("N2")</span>
+                            </div>
+                        }
+                    }
+                    else if (presentDue > 0)
+                    {
+                        <div class="flex justify-between items-center gap-2">
+                            <span class="text-sm sm:text-base font-black text-emerald-700 tracking-tight uppercase">PRESENT DUES</span>
+                            <span class="text-sm sm:text-base font-black text-emerald-700 font-mono whitespace-nowrap">@presentDue.ToString("N2")</span>
+                        </div>
+                    }
+                    else if (Data.Tendered > Data.Paid)
+                    {
+                        <div class="flex justify-between items-center gap-2">
+                            <span class="text-sm sm:text-base font-black text-emerald-700 tracking-tight uppercase">CHANGE DUE</span>
+                            <span class="text-sm sm:text-base font-black text-emerald-700 font-mono whitespace-nowrap">@((Data.Tendered - Data.Paid).ToString("N2"))</span>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="flex justify-between items-center gap-2">
+                            <span class="text-sm sm:text-base font-black text-emerald-700 tracking-tight uppercase">PAID IN FULL</span>
+                            <span class="text-sm sm:text-base font-black text-emerald-700 font-mono whitespace-nowrap">0.00</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. Closing / Thank You / Terms & Signatures (Always after finance) -->
+        <div class="invoice-closing-section mt-8 sm:mt-12 pt-6 border-t border-slate-200">
+            <div class="flex flex-col sm:flex-row justify-between items-stretch sm:items-end gap-6 sm:gap-8">
+                <div class="min-w-0">
+                    <h4 class="text-2xl sm:text-3xl font-light text-slate-800 tracking-tight font-sans">Thank you!</h4>
+                    @if (!string.IsNullOrWhiteSpace(Data.Notes))
+                    {
+                        <p class="text-xs text-slate-500 mt-2 max-w-md">@Data.Notes</p>
+                    }
+                    @{
+                        var a4Footer = Configuration["Store:InvoiceFooter"] ?? AppSettingsService.DefaultInvoiceFooter;
+                    }
+                    @if (!string.IsNullOrWhiteSpace(a4Footer))
+                    {
+                        <p class="mt-3 text-[10px] text-slate-400 max-w-md leading-relaxed">
+                            @a4Footer
+                        </p>
+                    }
+                </div>
+
+                <div class="grid grid-cols-2 sm:flex sm:items-end gap-4 sm:gap-10 w-full sm:w-auto shrink-0 pt-4 sm:pt-0">
+                    <div class="text-center">
+                        <div class="w-full sm:w-36 border-t border-slate-400"></div>
+                        <span class="text-[10px] font-medium text-slate-500 uppercase tracking-wider block mt-1.5">Customer Signature</span>
+                    </div>
+                    <div class="text-center">
+                        <div class="w-full sm:w-36 border-t border-slate-400"></div>
+                        <span class="text-[10px] font-medium text-slate-500 uppercase tracking-wider block mt-1.5">Authorized Seal & Signature</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </article>
+
+    <!-- ========================================== -->
+    <!-- 2. COMPACT THERMAL 80MM RECEIPT FORMAT     -->
+    <!-- ========================================== -->
+    <article id="invoice-thermal-sheet" class="thermal-sheet w-full max-w-full overflow-hidden rounded-xl p-3.5 sm:p-5 border border-slate-200 relative hidden print:overflow-visible">
+        @if (Data.IsVoided)
+        {
+            <div class="mb-3 rounded border-2 border-dashed border-rose-600 bg-rose-50/80 p-2 text-center font-bold uppercase tracking-widest text-rose-700">
+                *** VOIDED TRANSACTION ***
+            </div>
+        }
+
+        <div class="text-center pb-2">
+            <div class="flex items-center justify-center gap-2 mb-1">
+                <img src="/images/jas-logo-icon.png" alt="Logo" class="h-8 w-8 object-contain shrink-0" />
+                <span class="text-lg font-black tracking-tight uppercase">@(Configuration["StoreName"] ?? "JAS INTERNATIONAL")</span>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(Configuration["Store:Address"] ?? "Khulna Shopping Complex, Shop 40/41, 3rd Floor, Khulna 9100"))
+            {
+                <p class="text-xs leading-tight">@(Configuration["Store:Address"] ?? "Khulna Shopping Complex, Shop 40/41, 3rd Floor, Khulna 9100")</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(Configuration["Store:Phone"] ?? "01711465078"))
+            {
+                <p class="text-xs leading-tight">Phone: @(Configuration["Store:Phone"] ?? "01711465078")</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(Configuration["Store:Email"] ?? "info@jasinternational.com.bd"))
+            {
+                <p class="text-[11px] leading-tight text-slate-600">@(Configuration["Store:Email"] ?? "info@jasinternational.com.bd")</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(Configuration["Store:Website"] ?? "www.jasinternational.com.bd"))
+            {
+                <p class="text-[11px] leading-tight text-slate-600">@(Configuration["Store:Website"] ?? "www.jasinternational.com.bd")</p>
+            }
+            <h3 class="mt-2 text-xs font-bold uppercase tracking-wide">Mini Invoice</h3>
+            <div class="my-1 border-b border-dashed border-neutral-400"></div>
+            <div class="text-[11px] space-y-0.5">
+                <p>Sold by: @(Data.Cashier)</p>
+                <p>@Data.At.ToBusinessTime(Configuration).ToString("dd.MM.yyyy hh:mm:ss tt")</p>
+                @if (!string.IsNullOrWhiteSpace(Data.DeliveryCourier))
+                {
+                    <p>Courier: @Data.DeliveryCourier</p>
+                }
+                @if (!string.IsNullOrWhiteSpace(Data.TrackingNumber))
+                {
+                    <p>Tracking: @Data.TrackingNumber</p>
+                }
+            </div>
+        </div>
+
+        <table class="w-full text-xs my-2 border-collapse">
+            <thead>
+                <tr class="border-y border-black font-bold">
+                    <th class="py-1 text-left">Item</th>
+                    <th class="py-1 text-center px-1">Qty</th>
+                    <th class="py-1 text-right">Total</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-neutral-200">
+                @foreach (var line in Data.Lines)
+                {
+                    <tr>
+                        <td class="py-1 pr-1 text-left leading-tight">
+                            <span class="font-medium">@line.Name</span>
+                            @if (!string.IsNullOrWhiteSpace(line.Warranty))
+                            {
+                                <span class="inline-block ml-1 text-[10px]">ⓦ @line.Warranty</span>
+                            }
+                        </td>
+                        <td class="py-1 text-center font-medium px-1 whitespace-nowrap align-top">@line.Quantity.ToString("0.###")</td>
+                        <td class="py-1 text-right font-medium whitespace-nowrap align-top font-mono">
+                            @(line.Total < 0 ? $"-{Math.Abs(line.Total):N2}" : line.Total.ToString("N2"))
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="border-t border-black pt-2 space-y-1 text-xs">
+            <div class="flex justify-between items-center text-xs">
+                <span>Sub Total</span>
+                <span>@Data.Subtotal.ToString("N2")</span>
+            </div>
+            <div class="flex justify-between items-center text-xs text-rose-600">
+                <span>Discount</span>
+                <span>@(Data.Discount > 0 ? $"-{Data.Discount:N2}" : "0.00")</span>
+            </div>
+            @if (Data.DeliveryCharge > 0)
+            {
+                <div class="flex justify-between items-center text-xs">
+                    <span>Delivery Charge</span>
+                    <span>@Data.DeliveryCharge.ToString("N2")</span>
+                </div>
+            }
+            <div class="flex justify-between items-center text-sm font-black border-t border-dotted border-neutral-300 pt-1">
+                <span>Invoice Total</span>
+                <span>@Data.Total.ToString("N2")</span>
+            </div>
+            @if (Data.PreviousDue > 0)
+            {
+                <div class="flex justify-between items-center text-xs">
+                    <span>Previous Dues</span>
+                    <span>@Data.PreviousDue.ToString("N2")</span>
+                </div>
+            }
+            @{
+                var thermalCollectedPayments = Data.Payments
+                    .Where(p => p.Method != PaymentMethod.CashOnDelivery)
+                    .GroupBy(p => p.Method)
+                    .Select(g => new { Method = g.Key, Amount = g.Sum(x => x.Amount) })
+                    .Where(g => g.Amount != 0)
+                    .ToArray();
+                var thermalCollected = thermalCollectedPayments.Sum(p => p.Amount);
+                var thermalCod = Data.IsPendingDelivery
+                    ? Data.PendingCodAmount
+                    : Data.Payments.Where(p => p.Method == PaymentMethod.CashOnDelivery).Sum(p => p.Amount);
+                var thermalDue = Data.IsPendingDelivery
+                    ? Math.Max(0m, Data.Total + Data.PreviousDue - thermalCollected - thermalCod)
+                    : (Data.IsDeliveryReturned || Data.IsVoided)
+                        ? Data.PreviousDue
+                        : Data.Total + Data.PreviousDue - Data.Paid;
+            }
+            @if (thermalCollected != 0)
+            {
+                <div class="flex justify-between items-center text-xs">
+                    <span>Paid</span>
+                    <span>@thermalCollected.ToString("N2")</span>
+                </div>
+                @if (ShowPaymentBreakdownOnBill && thermalCollectedPayments.Length > 0)
+                {
+                    @foreach (var p in thermalCollectedPayments)
+                    {
+                        <div class="flex justify-between items-center text-[11px] text-neutral-600 pl-3">
+                            <span>↳ @PaymentMethods.DisplayName(p.Method)</span>
+                            <span class="font-mono">@p.Amount.ToString("N2")</span>
+                        </div>
+                    }
+                }
+            }
+            @if (thermalCod > 0)
+            {
+                <div class="flex justify-between items-center text-xs font-bold text-amber-700 border-t border-dotted border-neutral-300 pt-1">
+                    <span>Cash on Delivery, Collect</span>
+                    <span>@thermalCod.ToString("N2")</span>
+                </div>
+            }
+            @if (thermalDue > 0)
+            {
+                <div class="flex justify-between items-center text-xs font-bold text-emerald-700">
+                    <span>Present Dues</span>
+                    <span>@thermalDue.ToString("N2")</span>
+                </div>
+            }
+            else if (Data.Tendered > Data.Paid)
+            {
+                <div class="flex justify-between items-center text-xs font-semibold">
+                    <span>Change Due</span>
+                    <span>@((Data.Tendered - Data.Paid).ToString("N2"))</span>
+                </div>
+            }
+        </div>
+
+        @{
+            var thermalFooter = Configuration["Store:InvoiceFooter"] ?? AppSettingsService.DefaultInvoiceFooter;
+        }
+        @if (!string.IsNullOrWhiteSpace(thermalFooter))
+        {
+            <div class="mt-4 text-center text-[10px] leading-tight text-neutral-600">
+                @thermalFooter
+            </div>
+        }
+
+        <div class="mt-3 flex flex-col items-center justify-center">
+            <div class="barcode-wrapper w-40">
+                @((MarkupString)BarcodeService.Svg($"POS {Data.Id}"))
+            </div>
+            <span class="mt-0.5 text-xs font-mono font-bold tracking-widest">POS @Data.Id</span>
+        </div>
+    </article>
+}
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private SaleBill? Data;
+    private bool Loading = true;
+    private bool OnlineDeliveryEnabled;
+    private bool ShowPaymentBreakdownOnBill;
+
+    [SupplyParameterFromForm(FormName = "void-sale")]
+    private string? VoidReason { get; set; }
+
+    [SupplyParameterFromForm(FormName = "void-sale")]
+    private string? ExpectedRevision { get; set; }
+
+    private string? ErrorMessage;
+    private string? SuccessMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var appSettings = await AppSettings.GetAsync(HttpContext.RequestAborted);
+        OnlineDeliveryEnabled = appSettings.OnlineDeliveryEnabled;
+        ShowPaymentBreakdownOnBill = appSettings.ShowPaymentBreakdownOnBill;
+        Data = await Sales.BillAsync(HttpContext.User, Id, HttpContext.RequestAborted);
+        Loading = false;
+    }
+
+    private async Task VoidSaleAsync()
+    {
+        ErrorMessage = null;
+        SuccessMessage = null;
+        try
+        {
+            var reason = string.IsNullOrWhiteSpace(VoidReason) ? "Voided by user" : VoidReason.Trim();
+            var revision = !string.IsNullOrWhiteSpace(ExpectedRevision) ? ExpectedRevision : (Data?.Revision ?? "");
+            await Records.ChangeAsync(HttpContext.User, "sale", Id, new RecordCorrectionInput
+            {
+                Reason = reason,
+                ExpectedRevision = revision
+            }, delete: true, HttpContext.RequestAborted);
+
+            VoidReason = null;
+            SuccessMessage = $"Sale #{Id} was voided successfully and all inventory and payment postings have been reversed.";
+            Data = await Sales.BillAsync(HttpContext.User, Id, HttpContext.RequestAborted);
+        }
+        catch (ValidationException ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "Could not void this sale: " + ex.Message;
+        }
+    }
+}

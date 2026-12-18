@@ -1,0 +1,87 @@
+@inject NavigationManager Navigation
+@inject AppSettingsService AppSettings
+
+@if (Links.Count > 0)
+{
+    <nav class="workspace-nav no-print" aria-label="Section navigation">
+        @foreach (var link in Links)
+        {
+            <AuthorizeView Policy="@link.Policy" Context="sectionAuth">
+                <a href="@link.Href" class="@(WorkspaceNavigation.Tab(Path) == link.Href ? "filter-chip active" : "filter-chip")">@link.Label</a>
+            </AuthorizeView>
+        }
+    </nav>
+}
+
+@code {
+    private bool OnlineDeliveryEnabled;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        OnlineDeliveryEnabled = (await AppSettings.GetAsync()).OnlineDeliveryEnabled;
+    }
+
+    private string Path => new Uri(Navigation.Uri).AbsolutePath;
+    private IReadOnlyList<(string Href, string Label, string? Policy)> Links => WorkspaceNavigation.Area(Path) switch
+    {
+        "reports" =>
+        [
+            ("/reports", "Reports hub", AppPolicies.MakeSales),
+            ("/reports/sales", "Sales", AppPolicies.MakeSales),
+            ("/reports/expenses", "Expense analysis", AppPolicies.ViewFinancialReports),
+            ("/reports/servicing", "Servicing report", AppPolicies.MakeSales),
+            ("/reports/statements/stock", "Stock ledger", AppPolicies.ManageInventory),
+            ("/reports/statements/cash", "Cash ledger", AppPolicies.ViewFinancialReports),
+            ("/reports/statements/bank", "Bank ledger", AppPolicies.ViewFinancialReports)
+        ],
+        "servicing" =>
+        [
+            ("/servicing", "Servicing jobs", AppPolicies.MakeSales),
+            ("/servicing/technicians", "Technicians", AppPolicies.ManageServicing),
+            ("/reports/servicing", "Servicing report", AppPolicies.MakeSales)
+        ],
+        "administration" =>
+        [
+            ("/administration", "Setup", AppPolicies.ManageUsers),
+            ("/administration/settings", "App customization", AppPolicies.ManageUsers),
+            ("/users", "Users & roles", AppPolicies.ManageUsers),
+            ("/admin/date-corrections", "Date corrections", AppPolicies.ManageUsers),
+            ("/administration/audit", "Audit history", AppPolicies.ManageUsers)
+        ],
+        "finance" => BuildFinanceLinks(),
+        "inventory" =>
+        [
+            ("/inventory", "Overview", null),
+            ("/items", "Items", null),
+            ("/stock/takes", "Stock takes", AppPolicies.ManageInventory),
+            ("/stock/adjustments", "Stock additions", AppPolicies.ManageStockAdjustment),
+            ("/stock/waste", "Damage & waste", AppPolicies.ManageStockAdjustment),
+            ("/receiving", "Receiving & transfers", AppPolicies.ManageInventory),
+            ("/suppliers", "Suppliers", AppPolicies.ManageInventory)
+        ],
+        _ => []
+    };
+
+    private IReadOnlyList<(string Href, string Label, string? Policy)> BuildFinanceLinks()
+    {
+        var list = new List<(string Href, string Label, string? Policy)>
+        {
+            ("/finance", "Finance hub", AppPolicies.MakeSales),
+            ("/finance/day", "Daily summary", AppPolicies.ViewFinancialReports),
+            ("/finance/month", "Monthly summary", AppPolicies.ViewFinancialReports),
+            ("/finance/report", "Finance Report", AppPolicies.ViewFinancialReports),
+            ("/finance/clearing", "Card & wallet clearing", AppPolicies.ManagePaymentClearing)
+        };
+        if (OnlineDeliveryEnabled)
+        {
+            list.Add(("/finance/cod-clearing", "COD & delivery clearing", AppPolicies.ManagePaymentClearing));
+        }
+        list.AddRange(
+        [
+            ("/finance/payments", "Payments", AppPolicies.MakeSales),
+            ("/finance/people", "People & payroll", AppPolicies.MakeSales),
+            ("/finance/accounts", "Balances & accounts", AppPolicies.ManageDebtAndBanking)
+        ]);
+        return list;
+    }
+}

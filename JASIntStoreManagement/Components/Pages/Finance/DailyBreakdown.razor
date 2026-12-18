@@ -1,0 +1,266 @@
+<section class="panel mt-6">
+    <div class="panel-heading">
+        <div>
+            <h3>Payments &amp; stock movements</h3>
+            <p class="mt-1 text-xs text-slate-500">Payments show money in and out. Stock receipts and costs are listed separately.</p>
+        </div>
+    </div>
+    @if (Data.AwaitingPayout is not null && (ShowDelivery ? Data.AwaitingPayout.TotalAmount > 0 : (Data.AwaitingPayout.CardAmount + Data.AwaitingPayout.MobileWalletAmount) > 0))
+    {
+        <div class="my-3 mx-5 p-3 rounded-lg border border-indigo-200 bg-indigo-50/60 text-xs text-indigo-900 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+                <span class="size-2 rounded-full bg-indigo-500 animate-pulse"></span>
+                <span><strong>Awaiting payout:</strong> Card @Money(Data.AwaitingPayout.CardAmount) · Mobile Wallet @Money(Data.AwaitingPayout.MobileWalletAmount)@(ShowDelivery ? $" · COD {Money(Data.AwaitingPayout.CodAmount)}" : "") (@Data.AwaitingPayout.UnsettledCount card/wallet pending)</span>
+            </div>
+            <div class="flex items-center gap-3">
+                <a href="/finance/clearing" class="font-semibold text-indigo-700 underline hover:text-indigo-900">Card &amp; wallet clearing &rarr;</a>
+                @if (ShowDelivery)
+                {
+                    <a href="/finance/cod-clearing" class="font-semibold text-amber-800 underline hover:text-amber-950">COD &amp; delivery clearing &rarr;</a>
+                }
+            </div>
+        </div>
+    }
+    @if (Groups.Count > 0)
+    {
+        <div class="p-5">
+            <div>
+                <h3 class="mb-3 font-semibold">Payments at a glance</h3>
+                <div class="table-scroll">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Activity</th>
+                                <th class="text-right">In</th>
+                                <th class="text-right">Out</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var group in Groups)
+                            {
+                                <tr>
+                                    <td>@group.Key</td>
+                                    <td class="text-right">@Money(group.Where(row => row.Amount > 0).Sum(row => row.Amount))</td>
+                                    <td class="text-right">@Money(-group.Where(row => row.Amount < 0).Sum(row => row.Amount))</td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <th>Total payments</th>
+                                <td class="text-right">@Money(Data.Payments.Where(row => !row.IsStockIn && row.Amount > 0).Sum(row => row.Amount))</td>
+                                <td class="text-right">@Money(-Data.Payments.Where(row => !row.IsStockIn && row.Amount < 0).Sum(row => row.Amount))</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    }
+
+    @if (Data.StockActivity is not null && (Data.StockActivity.Inward.Count > 0 || Data.StockActivity.Outward.Count > 0))
+    {
+        <div class="border-t border-slate-200/90 p-5 bg-slate-50/50">
+            <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-base font-bold text-slate-900">Stock activity · In / Out</h3>
+                    <p class="text-xs text-slate-500">Inventory receipts from suppliers and outward movements via sales, waste & transfers.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <span class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1 font-medium text-emerald-800">
+                        <span class="size-2 rounded-full bg-emerald-600"></span>
+                        Stock In: <strong>@Money(Data.StockActivity.TotalStockInValue)</strong> (@Data.StockActivity.TotalStockInUnits.ToString("0.##") units)
+                    </span>
+                    <span class="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1 font-medium text-amber-800">
+                        <span class="size-2 rounded-full bg-amber-600"></span>
+                        Stock out at cost: <strong>@Money(Data.StockActivity.TotalStockOutValue)</strong> (@Data.StockActivity.TotalStockOutUnits.ToString("0.##") units)
+                    </span>
+                    <span class="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1 font-medium text-slate-700">
+                        Net: <strong>@Money(Data.StockActivity.NetStockValueChange)</strong> (@(Data.StockActivity.NetStockUnitsChange >= 0 ? "+" : "")@Data.StockActivity.NetStockUnitsChange.ToString("0.##") units)
+                    </span>
+                </div>
+            </div>
+
+            <div class="grid gap-6 lg:grid-cols-2">
+                <!-- Inward Table -->
+                <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+                    <div class="mb-3 flex items-center justify-between border-b border-slate-100 pb-2">
+                        <div class="flex items-center gap-2">
+                            <span class="inline-flex size-6 items-center justify-center rounded-md bg-emerald-100 text-emerald-700 text-xs font-bold">&darr;</span>
+                            <h4 class="font-semibold text-slate-900 text-sm">Stock In · Deliveries & Receipts</h4>
+                        </div>
+                        <span class="text-xs text-slate-500">@Data.StockActivity.Inward.Count @(Data.StockActivity.Inward.Count == 1 ? "receipt" : "receipts")</span>
+                    </div>
+                    @if (Data.StockActivity.Inward.Count == 0)
+                    {
+                        <p class="py-6 text-center text-xs text-slate-400">No stock received on this day.</p>
+                    }
+                    else
+                    {
+                        <div class="table-scroll">
+                            <table class="data-table text-xs">
+                                <thead>
+                                    <tr>
+                                        <th>Time</th>
+                                        <th>Supplier</th>
+                                        <th>Location</th>
+                                        <th>Receipt / Ref</th>
+                                        <th class="text-right">Units</th>
+                                        <th class="text-right">Value</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var item in Data.StockActivity.Inward)
+                                    {
+                                        <tr>
+                                            <td>@item.At.ToBusinessTime(Configuration).ToString("HH:mm")</td>
+                                            <td class="font-medium text-slate-900">@item.SupplierName</td>
+                                            <td>@item.LocationName</td>
+                                            <td>
+                                                <span class="font-medium">@(item.PurchaseId > 0 ? $"#{item.PurchaseId}" : item.PurchaseNumber)</span>
+                                                @if (!string.IsNullOrWhiteSpace(item.PurchaseNumber) && item.PurchaseNumber != item.PurchaseId.ToString() && item.PurchaseId > 0)
+                                                {
+                                                    <span class="text-slate-400 text-[11px]">(@item.PurchaseNumber)</span>
+                                                }
+                                            </td>
+                                            <td class="text-right tabular-nums">@item.TotalQuantity.ToString("0.##")</td>
+                                            <td class="text-right font-medium text-emerald-700 tabular-nums">@Money(item.TotalAmount)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <th colspan="4">Total Stock In</th>
+                                        <td class="text-right font-bold tabular-nums">@Data.StockActivity.TotalStockInUnits.ToString("0.##")</td>
+                                        <td class="text-right font-bold text-emerald-700 tabular-nums">@Money(Data.StockActivity.TotalStockInValue)</td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    }
+                </div>
+
+                <!-- Outward Table -->
+                <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+                    <div class="mb-3 flex items-center justify-between border-b border-slate-100 pb-2">
+                        <div class="flex items-center gap-2">
+                            <span class="inline-flex size-6 items-center justify-center rounded-md bg-amber-100 text-amber-700 text-xs font-bold">&uarr;</span>
+                            <h4 class="font-semibold text-slate-900 text-sm">Stock Out · Sales, Waste & Transfers</h4>
+                        </div>
+                        <span class="text-xs text-slate-500">@Data.StockActivity.Outward.Count @(Data.StockActivity.Outward.Count == 1 ? "entry" : "entries")</span>
+                    </div>
+                    @if (Data.StockActivity.Outward.Count == 0)
+                    {
+                        <p class="py-6 text-center text-xs text-slate-400">No stock issued on this day.</p>
+                    }
+                    else
+                    {
+                        <div class="table-scroll">
+                            <table class="data-table text-xs">
+                                <thead>
+                                    <tr>
+                                        <th>Time</th>
+                                        <th>Type</th>
+                                        <th>Description</th>
+                                        <th>Location</th>
+                                        <th class="text-right">Units</th>
+                                        <th class="text-right">Cost Value</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var item in Data.StockActivity.Outward)
+                                    {
+                                        <tr>
+                                            <td>@item.At.ToBusinessTime(Configuration).ToString("HH:mm")</td>
+                                            <td>
+                                                <span class="inline-flex items-center rounded-sm px-1.5 py-0.5 text-[10px] font-medium @(item.Type == "Sale" ? "bg-blue-50 text-blue-700" : item.Type.Contains("Transfer") ? "bg-purple-50 text-purple-700" : "bg-rose-50 text-rose-700")">
+                                                    @item.Type
+                                                </span>
+                                            </td>
+                                            <td class="max-w-[200px] truncate" title="@item.Description">@item.Description</td>
+                                            <td>@item.LocationName</td>
+                                            <td class="text-right tabular-nums">@item.TotalQuantity.ToString("0.##")</td>
+                                            <td class="text-right font-medium text-slate-900 tabular-nums">@Money(item.TotalCostValue)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <th colspan="4">Total Stock Out</th>
+                                        <td class="text-right font-bold tabular-nums">@Data.StockActivity.TotalStockOutUnits.ToString("0.##")</td>
+                                        <td class="text-right font-bold text-slate-900 tabular-nums">@Money(Data.StockActivity.TotalStockOutValue)</td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    @foreach (var group in Groups)
+    {
+        <details class="day-payment-group">
+            <summary>
+                <span>@group.Key <small>· @group.Count() entries</small></span>
+                <strong>@Money(group.Sum(row => row.Amount))</strong>
+            </summary>
+            <div class="table-scroll">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Recorded at</th>
+                            <th>Account / person</th>
+                            <th>Cash location / bank</th>
+                            <th>Method</th>
+                            <th>Notes</th>
+                            <th class="text-right">Received</th>
+                            <th class="text-right">Paid out</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var payment in group)
+                        {
+                            <tr>
+                                <td>@payment.At.ToBusinessTime(Configuration).ToString("dd MMM, HH:mm")</td>
+                                <td>@(string.IsNullOrEmpty(payment.Party) ? "—" : payment.Party)</td>
+                                <td>@payment.Account</td>
+                                <td>@(payment.CustomMethod ?? SplitPayments.MethodName(payment.Method))</td>
+                                <td>@payment.Notes</td>
+                                <td class="text-right text-emerald-700">@(payment.Amount > 0 ? Money(payment.Amount) : "—")</td>
+                                <td class="text-right">@(payment.Amount < 0 ? Money(-payment.Amount) : "—")</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <th colspan="5">@group.Key total</th>
+                            <td class="text-right">@Money(group.Where(row => row.Amount > 0).Sum(row => row.Amount))</td>
+                            <td class="text-right">@Money(-group.Where(row => row.Amount < 0).Sum(row => row.Amount))</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </details>
+    }
+    @if (Groups.Count == 0)
+    {
+        <p class="p-5 text-sm text-slate-500">No payments recorded for this day.</p>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public DailyFinanceDetails Data { get; set; } = default!;
+
+    [Parameter]
+    public bool ShowDelivery { get; set; } = true;
+
+    private IReadOnlyList<IGrouping<string, DayPayment>> Groups = [];
+
+    protected override void OnParametersSet() => Groups = Data.Payments.Where(payment => !payment.IsStockIn)
+        .GroupBy(payment => payment.Type).OrderBy(group => group.Key).ToArray();
+    private string Money(decimal amount) => $"{Configuration["CurrencyCode"] ?? "BDT"} {amount:N2}";
+}

@@ -1,0 +1,231 @@
+@page "/items/bulk-edit"
+@attribute [Authorize(Policy = AppPolicies.ManageInventory)]
+@inject InventoryService Inventory
+@inject NavigationManager Navigation
+@inject ILogger<BulkEdit> Logger
+
+<PageTitle>Bulk Edit Items · @(Configuration["StoreName"] ?? "JAS International")</PageTitle>
+
+<div class="page-heading">
+    <div>
+        <a href="/items" class="mb-3 inline-flex items-center gap-2 text-xs text-slate-500 hover:text-slate-800">
+            <Icon Name="back" />
+            Back to items
+        </a>
+        <h1>Bulk Edit Items</h1>
+        <p class="text-xs text-slate-500">Update default supplier or category for selected products in bulk.</p>
+    </div>
+    <div class="flex items-center gap-2">
+        <a href="/items" class="btn-secondary text-xs sm:text-sm px-3 sm:px-4 py-2 sm:py-2.5">Items catalog</a>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(SuccessMessage))
+{
+    <div class="success-panel mb-6" role="status">
+        <Icon Name="check" />
+        <div>
+            <strong>@SuccessMessage</strong>
+        </div>
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(ErrorMessage))
+{
+    <div class="error-panel mb-6" role="alert">
+        @ErrorMessage
+    </div>
+}
+
+<section class="panel p-5 sm:p-6">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-4 mb-5">
+        <div>
+            <h2 class="text-lg font-semibold text-slate-900">Bulk Edit Selected Products</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Apply a new supplier or category to specific items chosen from the catalog.</p>
+        </div>
+        <span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">@SelectedItems.Count items selected</span>
+    </div>
+
+    @if (SelectedItems.Count == 0)
+    {
+        <div class="empty-state">
+            <Icon Name="box" />
+            <p>No specific products currently selected.</p>
+            <div class="mt-3">
+                <a href="/items" class="btn-secondary text-xs">
+                    Go to Items catalog to select products →
+                </a>
+            </div>
+        </div>
+    }
+    else
+    {
+        <form method="post" action="/items/bulk-edit" @formname="bulk-edit-selected" data-enhance data-submit-indication="true">
+            <AntiforgeryToken />
+            @foreach (var id in SelectedIds)
+            {
+                <input type="hidden" name="SelectedInput.ProductIds" value="@id" />
+            }
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5 mb-6">
+                <div>
+                    <label class="field-label" for="batch-target-supplier">Set default supplier</label>
+                    <select id="batch-target-supplier" name="SelectedInput.TargetSupplierId" class="field">
+                        <option value="">— Keep existing supplier —</option>
+                        @foreach (var s in Suppliers)
+                        {
+                            <option value="@s.Id">@s.Name</option>
+                        }
+                    </select>
+                    <p class="text-xs text-slate-400 mt-1">Leave unselected to keep each item's current supplier.</p>
+                </div>
+
+                <div>
+                    <label class="field-label" for="batch-target-category">Set category</label>
+                    <select id="batch-target-category" name="SelectedInput.TargetCategoryId" class="field">
+                        <option value="">— Keep existing category —</option>
+                        @foreach (var c in Categories)
+                        {
+                            <option value="@c.Id">@c.Name</option>
+                        }
+                    </select>
+                    <p class="text-xs text-slate-400 mt-1">Leave unselected to keep each item's current category.</p>
+                </div>
+            </div>
+
+            <div class="table-scroll mb-5">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Item</th>
+                            <th>Barcode</th>
+                            <th>Current supplier</th>
+                            <th>Current category</th>
+                            <th class="text-right">Price</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in SelectedItems)
+                        {
+                            <tr>
+                                <td class="font-semibold text-blue-700">@item.Id</td>
+                                <td class="font-semibold text-slate-900">@item.Name</td>
+                                <td class="font-mono text-xs text-slate-500">@(item.Barcode ?? "—")</td>
+                                <td class="text-xs">@item.Supplier</td>
+                                <td class="text-xs">@(item.Category ?? "Uncategorized")</td>
+                                <td class="text-right font-medium">@item.SellingPrice.ToString("N2") @(Configuration["CurrencyCode"] ?? "BDT")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100">
+                <a href="/items" class="btn-secondary text-xs sm:text-sm">Cancel</a>
+                <button type="submit" class="btn-primary text-xs sm:text-sm" data-pending-text="Updating…">
+                    <Icon Name="check" />
+                    Apply changes to @SelectedItems.Count products
+                </button>
+            </div>
+        </form>
+    }
+</section>
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    public string? Ids { get; set; }
+
+    [SupplyParameterFromForm(FormName = "bulk-edit-selected")]
+    private BulkEditSelectedModel? SelectedInput { get; set; }
+
+    public sealed class BulkEditSelectedModel
+    {
+        public int? TargetSupplierId { get; set; }
+        public int? TargetCategoryId { get; set; }
+        public List<int> ProductIds { get; set; } = [];
+    }
+
+    private IReadOnlyList<Lookup> Suppliers = [];
+    private IReadOnlyList<Lookup> Categories = [];
+    private IReadOnlyList<BulkEditItemSummary> SelectedItems = [];
+    private List<int> SelectedIds = [];
+    private string? SuccessMessage;
+    private string? ErrorMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        SuccessMessage = null;
+        ErrorMessage = null;
+
+        if (HttpMethods.IsPost(HttpContext.Request.Method) && SelectedInput is not null)
+        {
+            try
+            {
+                if (SelectedInput.ProductIds.Count == 0)
+                {
+                    ErrorMessage = "No products were selected for update.";
+                }
+                else if ((SelectedInput.TargetSupplierId is null || SelectedInput.TargetSupplierId <= 0) &&
+                         (SelectedInput.TargetCategoryId is null || SelectedInput.TargetCategoryId <= 0))
+                {
+                    ErrorMessage = "Please select a new supplier or category to apply.";
+                }
+                else
+                {
+                    var updated = await Inventory.BulkUpdateProductsAsync(HttpContext.User, new BulkEditInput
+                    {
+                        ProductIds = SelectedInput.ProductIds,
+                        TargetSupplierId = SelectedInput.TargetSupplierId > 0 ? SelectedInput.TargetSupplierId : null,
+                        TargetCategoryId = SelectedInput.TargetCategoryId > 0 ? SelectedInput.TargetCategoryId : null
+                    }, HttpContext.RequestAborted);
+
+                    SuccessMessage = $"Successfully updated {updated} {(updated == 1 ? "product" : "products")}.";
+                }
+            }
+            catch (Exception ex)
+            {
+                ErrorMessage = ex.Message;
+                Logger.LogError(ex, "Bulk edit selected operation failed.");
+            }
+        }
+
+        try
+        {
+            var options = await Inventory.OptionsAsync(HttpContext.User, HttpContext.RequestAborted);
+            Suppliers = options.Suppliers.Select(s => new Lookup(s.Id, s.Name)).ToArray();
+            Categories = await Inventory.CategoriesAsync(HttpContext.User, HttpContext.RequestAborted);
+
+            SelectedIds.Clear();
+            if (SelectedInput?.ProductIds.Count > 0)
+            {
+                SelectedIds.AddRange(SelectedInput.ProductIds.Distinct());
+            }
+            else if (!string.IsNullOrWhiteSpace(Ids))
+            {
+                var parsedIds = Ids.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                                   .Select(s => int.TryParse(s, out var id) ? id : 0)
+                                   .Where(id => id > 0)
+                                   .Distinct();
+                SelectedIds.AddRange(parsedIds);
+            }
+
+            if (SelectedIds.Count > 0)
+            {
+                SelectedItems = await Inventory.GetProductsSummaryByIdsAsync(HttpContext.User, SelectedIds, HttpContext.RequestAborted);
+            }
+            else
+            {
+                SelectedItems = [];
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = "Failed to load supplier or catalog options.";
+            Logger.LogError(ex, "Failed to load bulk edit dependencies.");
+        }
+    }
+}

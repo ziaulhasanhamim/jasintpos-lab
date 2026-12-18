@@ -1,0 +1,29 @@
+@page "/account/logout"
+@attribute [Authorize]
+@using Microsoft.AspNetCore.Identity
+@using JASIntStoreManagement.Persistence.Entities
+@inject SignInManager<User> SignInManager
+@inject NavigationManager Navigation
+
+<PageTitle>Sign out · @(Configuration["StoreName"] ?? "JAS International")</PageTitle>
+<div class="max-w-md rounded-2xl border border-slate-200 bg-white p-8">
+    <h1 class="text-xl font-semibold text-slate-900">Sign out of your workspace?</h1>
+    <p class="mt-2 mb-6 text-sm text-slate-500">You can sign in again whenever you need to.</p>
+    <EditForm Model="Form" method="post" FormName="logout" Enhance data-submit-indication="true" data-spinner-selector="#logout-spinner" OnSubmit="SignOutAsync">
+        <button type="submit" class="btn-primary" data-pending-text="Signing out…">
+            <span id="logout-spinner" class="form-submit-spinner" hidden aria-hidden="true"></span>
+            <span data-submit-label>Sign out</span>
+        </button>
+        <a href="/" class="btn-secondary ml-2">Cancel</a>
+    </EditForm>
+</div>
+
+@code {
+    private readonly object Form = new();
+
+    private async Task SignOutAsync()
+    {
+        await SignInManager.SignOutAsync();
+        Navigation.NavigateTo("/account/login");
+    }
+}

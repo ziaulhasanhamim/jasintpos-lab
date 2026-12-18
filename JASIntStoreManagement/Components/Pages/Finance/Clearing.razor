@@ -1,0 +1,62 @@
+@page "/finance/clearing"
+@attribute [Authorize(Policy = AppPolicies.ManagePaymentClearing)]
+@attribute [StreamRendering]
+@using JASIntStoreManagement.Client.Components
+@using JASIntStoreManagement.Client.DTOs
+@using JASIntStoreManagement.Services
+@inject PaymentClearingService ClearingService
+@inject AppSettingsService AppSettings
+@inject IConfiguration Configuration
+@inject ILogger<Clearing> Logger
+
+<PageTitle>Card & Wallet Clearing · @(Configuration["StoreName"] ?? "JAS International")</PageTitle>
+
+<div class="page-heading">
+    <div>
+        <nav class="breadcrumb">
+            <a href="/">Dashboard</a>
+            <span>/</span>
+            <a href="/finance">Finance</a>
+            <span>/</span>
+            <span>Card & mobile wallet clearing</span>
+        </nav>
+        <h1 class="mt-1">Card & Wallet Clearing</h1>
+        <p class="text-sm text-slate-500">Track unsettled card and wallet sales, reconcile provider settlements, and attribute processing fees.</p>
+    </div>
+</div>
+
+@if (Error is not null)
+{
+    <p class="error-panel" role="alert">@Error</p>
+}
+else if (Data is null)
+{
+    <LoadingPanel Message="Loading clearing accounts and pending balances…" />
+}
+else
+{
+    <PaymentClearingManager InitialData="Data" Currency="@(Configuration["CurrencyCode"] ?? "BDT")" ShowDeliveryBadges="OnlineDeliveryEnabled" @rendermode="InteractiveAuto" />
+}
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private PaymentClearingPageData? Data;
+    private string? Error;
+    private bool OnlineDeliveryEnabled;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            OnlineDeliveryEnabled = (await AppSettings.GetAsync(HttpContext.RequestAborted)).OnlineDeliveryEnabled;
+            Data = await ClearingService.GetPageDataAsync(HttpContext.User, null, null, HttpContext.RequestAborted);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load Clearing page data.");
+            Error = ex.Message;
+        }
+    }
+}

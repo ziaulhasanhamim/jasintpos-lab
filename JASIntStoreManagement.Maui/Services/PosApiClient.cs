@@ -1,0 +1,583 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Reflection;
+using System.Text.Json;
+using JASIntStoreManagement.Maui.Models;
+using Microsoft.Maui.Storage;
+
+namespace JASIntStoreManagement.Maui.Services;
+
+public sealed class PosApiException(string message, HttpStatusCode? statusCode = null) : Exception(message)
+{
+    public HttpStatusCode? StatusCode { get; } = statusCode;
+    public bool IsUnauthorized => StatusCode == HttpStatusCode.Unauthorized;
+}
+
+public sealed class PosApiClient
+{
+    private const string ServerUrlPrefKey = "jas_pos_server_url";
+
+    private readonly CookieContainer _cookies = new();
+    private HttpClient _http;
+    private string? _csrfToken;
+    private string _baseUrl;
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    public PosApiClient()
+    {
+        var bundledUrl = typeof(PosApiClient).Assembly
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == "PosDefaultServerUrl")?.Value;
+
+        var defaultUrl = !string.IsNullOrWhiteSpace(bundledUrl)
+            ? bundledUrl
+            : (DeviceInfo.Platform == DevicePlatform.Android
+                ? "http://10.0.2.2:5168"
+                : "http://localhost:5168");
+
+        var saved = Preferences.Default.Get(ServerUrlPrefKey, "");
+        if (!string.IsNullOrWhiteSpace(bundledUrl) && (string.IsNullOrWhiteSpace(saved) || saved.Contains("10.0.2.2", StringComparison.Ordinal)))
+        {
+            saved = bundledUrl;
+        }
+
+        _baseUrl = NormalizeUrl(string.IsNullOrWhiteSpace(saved) ? defaultUrl : saved);
+        _http = BuildClient(_baseUrl);
+    }
+
+    public string BaseUrl => _baseUrl;
+
+    public event Action? SessionExpired;
+
+    public void SetBaseUrl(string url)
+    {
+        var normalized = NormalizeUrl(url);
+        if (string.Equals(normalized, _baseUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _baseUrl = normalized;
+        Preferences.Default.Set(ServerUrlPrefKey, normalized);
+        _csrfToken = null;
+        _http = BuildClient(_baseUrl);
+    }
+
+    private HttpClient BuildClient(string baseUrl)
+    {
+        var handler = new HttpClientHandler
+        {
+            CookieContainer = _cookies,
+            UseCookies = true,
+            AllowAutoRedirect = false,
+#if DEBUG
+            ServerCertificateCustomValidationCallback = (_, _, _, _) => true
+#endif
+        };
+
+        var client = new HttpClient(handler)
+        {
+            BaseAddress = new Uri(baseUrl.TrimEnd('/') + "/"),
+            Timeout = TimeSpan.FromSeconds(30)
+        };
+        // Skip Microsoft Dev Tunnels browser interstitial HTML warning on API calls.
+        client.DefaultRequestHeaders.TryAddWithoutValidation("X-Tunnel-Skip-AntiPhishing-Page", "true");
+        client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "JASPosMaui/1.0");
+        return client;
+    }
+
+    private static string NormalizeUrl(string? raw)
+    {
+        var trimmed = (raw ?? "").Trim().TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return "http://localhost:5168";
+        }
+        if (!trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = "https://" + trimmed;
+        }
+        return trimmed;
+    }
+
+    // ── Auth ──────────────────────────────────────────────────────────────────
+
+    public async Task<AuthUserResponse> LoginAsync(string username, string password, bool rememberMe = true, CancellationToken ct = default)
+    {
+        _csrfToken = null;
+        using var response = await _http.PostAsJsonAsync("api/auth/login", new LoginRequest(username, password, rememberMe), JsonOptions, ct);
+        var user = await ReadResponseAsync<AuthUserResponse>(response, suppressUnauthorizedEvent: true, ct);
+        await RefreshAntiforgeryTokenAsync(ct);
+        return user;
+    }
+
+    public async Task LogoutAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var request = await CreateProtectedRequestAsync(HttpMethod.Post, "api/auth/logout", ct);
+            await _http.SendAsync(request, ct);
+        }
+        catch
+        {
+            // Ignore network errors when clearing local session.
+        }
+        finally
+        {
+            _csrfToken = null;
+        }
+    }
+
+    public async Task<AuthUserResponse?> TryGetMeAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var response = await _http.GetAsync("api/auth/me", ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+            return await response.Content.ReadFromJsonAsync<AuthUserResponse>(JsonOptions, ct);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // ── Dashboard ─────────────────────────────────────────────────────────────
+
+    public Task<DashboardData> GetDashboardAsync(CancellationToken ct = default) =>
+        GetAsync<DashboardData>("api/dashboard?includeForecast=false", ct);
+
+    // ── POS / Sales ───────────────────────────────────────────────────────────
+
+    public Task<SalesOptions> GetSalesOptionsAsync(CancellationToken ct = default) =>
+        GetAsync<SalesOptions>("api/sales/options", ct);
+
+    public Task<IReadOnlyList<SalesProduct>> SearchSalesItemsAsync(int locationId, string? search, CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<SalesProduct>>($"api/sales/items?locationId={locationId}&search={Uri.EscapeDataString(search ?? "")}", ct);
+
+    public Task<PagedResult<SalesProduct>> GetSalesCatalogAsync(
+        int locationId,
+        string? search = null,
+        int? categoryId = null,
+        bool inStockOnly = false,
+        string? sort = null,
+        int page = 1,
+        int pageSize = 24,
+        CancellationToken ct = default)
+    {
+        var query = new List<string>
+        {
+            $"locationId={locationId}",
+            $"page={page}",
+            $"pageSize={pageSize}"
+        };
+        if (!string.IsNullOrWhiteSpace(search))
+            query.Add($"search={Uri.EscapeDataString(search.Trim())}");
+        if (categoryId.HasValue)
+            query.Add($"categoryId={categoryId.Value}");
+        if (inStockOnly)
+            query.Add("inStockOnly=true");
+        if (!string.IsNullOrWhiteSpace(sort))
+            query.Add($"sort={Uri.EscapeDataString(sort)}");
+        return GetAsync<PagedResult<SalesProduct>>($"api/sales/catalog?{string.Join('&', query)}", ct);
+    }
+
+    public Task<SalesResult> CompleteSaleAsync(SalesCommand command, CancellationToken ct = default) =>
+        SendAsync<SalesCommand, SalesResult>(HttpMethod.Post, "api/sales/complete", command, ct);
+
+    public Task<SalesResult> SaveDraftAsync(SalesCommand command, CancellationToken ct = default) =>
+        SendAsync<SalesCommand, SalesResult>(HttpMethod.Post, "api/sales/drafts", command, ct);
+
+    public Task<SalesDraft?> GetDraftAsync(Guid id, CancellationToken ct = default) =>
+        GetOptionalAsync<SalesDraft>($"api/sales/drafts/{id}", ct);
+
+    public Task DiscardDraftAsync(Guid id, CancellationToken ct = default) =>
+        DeleteAsync($"api/sales/drafts/{id}", ct);
+
+    public Task<SaleBill?> GetBillAsync(int id, CancellationToken ct = default) =>
+        GetOptionalAsync<SaleBill>($"api/sales/bill/{id}", ct);
+
+    public Task<SaleBill?> FindReceiptAsync(string receiptNumber, CancellationToken ct = default) =>
+        GetOptionalAsync<SaleBill>($"api/sales/receipt/{Uri.EscapeDataString(receiptNumber)}", ct);
+
+    public Task<SaleBill> VoidSaleAsync(int id, VoidSaleRequest request, CancellationToken ct = default) =>
+        SendAsync<VoidSaleRequest, SaleBill>(HttpMethod.Post, $"api/sales/bill/{id}/void", request, ct);
+
+    public Task<int> AddCustomerAsync(CustomerInput input, CancellationToken ct = default) =>
+        SendAsync<CustomerInput, int>(HttpMethod.Post, "api/sales/customers", input, ct);
+
+    // ── Catalog / Inventory ───────────────────────────────────────────────────
+
+    public Task<PagedResult<ItemRow>> GetCatalogAsync(
+        string? search = null,
+        int? locationId = null,
+        int? categoryId = null,
+        int? supplierId = null,
+        decimal? minStock = null,
+        decimal? maxStock = null,
+        bool? stockedOnly = null,
+        bool? lowStockOnly = null,
+        bool? nonStockedOnly = null,
+        string? sort = null,
+        int page = 1,
+        int pageSize = 40,
+        CancellationToken ct = default)
+    {
+        var query = new List<string>
+        {
+            $"page={page}",
+            $"pageSize={pageSize}"
+        };
+        if (!string.IsNullOrWhiteSpace(search))
+            query.Add($"search={Uri.EscapeDataString(search.Trim())}");
+        if (locationId.HasValue)
+            query.Add($"locationId={locationId.Value}");
+        if (categoryId.HasValue)
+            query.Add($"categoryId={categoryId.Value}");
+        if (supplierId.HasValue)
+            query.Add($"supplierId={supplierId.Value}");
+        if (minStock.HasValue)
+            query.Add($"minStock={minStock.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+        if (maxStock.HasValue)
+            query.Add($"maxStock={maxStock.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+        if (stockedOnly.HasValue)
+            query.Add($"stockedOnly={stockedOnly.Value.ToString().ToLowerInvariant()}");
+        if (lowStockOnly == true)
+            query.Add("lowStockOnly=true");
+        if (nonStockedOnly == true)
+            query.Add("nonStockedOnly=true");
+        if (!string.IsNullOrWhiteSpace(sort))
+            query.Add($"sort={Uri.EscapeDataString(sort)}");
+
+        return GetAsync<PagedResult<ItemRow>>($"api/catalog?{string.Join('&', query)}", ct);
+    }
+
+    public Task<ItemDetail?> GetItemDetailAsync(int id, int? locationId = null, CancellationToken ct = default)
+    {
+        var url = locationId.HasValue ? $"api/catalog/{id}?locationId={locationId.Value}" : $"api/catalog/{id}";
+        return GetOptionalAsync<ItemDetail>(url, ct);
+    }
+
+    public Task<IReadOnlyList<Lookup>> GetCategoriesAsync(CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<Lookup>>("api/catalog/categories", ct);
+
+    public Task<ItemLocationOptions> GetLocationsAsync(CancellationToken ct = default) =>
+        GetAsync<ItemLocationOptions>("api/catalog/locations", ct);
+
+    public Task<IReadOnlyList<Lookup>> GetSuppliersAsync(CancellationToken ct = default) =>
+        GetAsync<IReadOnlyList<Lookup>>("api/catalog/suppliers", ct);
+
+    public Task<ItemRow> CreateItemAsync(ProductInput input, CancellationToken ct = default) =>
+        SendAsync<ProductInput, ItemRow>(HttpMethod.Post, "api/inventory/items", input, ct);
+
+    public Task<ItemRow> UpdateItemAsync(int id, ProductInput input, CancellationToken ct = default) =>
+        SendAsync<ProductInput, ItemRow>(HttpMethod.Put, $"api/inventory/items/{id}", input, ct);
+
+    // ── Customers ─────────────────────────────────────────────────────────────
+
+    public Task<CustomerDirectory> GetCustomersAsync(
+        string? search = null,
+        int page = 1,
+        int pageSize = 30,
+        string? balanceFilter = null,
+        string? sort = null,
+        CancellationToken ct = default)
+    {
+        var query = new List<string>
+        {
+            $"page={page}",
+            $"pageSize={pageSize}"
+        };
+        if (!string.IsNullOrWhiteSpace(search))
+            query.Add($"search={Uri.EscapeDataString(search.Trim())}");
+        if (!string.IsNullOrWhiteSpace(balanceFilter) && balanceFilter != "all")
+            query.Add($"balanceFilter={Uri.EscapeDataString(balanceFilter)}");
+        if (!string.IsNullOrWhiteSpace(sort))
+            query.Add($"sort={Uri.EscapeDataString(sort)}");
+        return GetAsync<CustomerDirectory>($"api/customers?{string.Join('&', query)}", ct);
+    }
+
+    public Task<CustomerAccount?> GetCustomerAsync(int id, int page = 1, int pageSize = 30, CancellationToken ct = default) =>
+        GetOptionalAsync<CustomerAccount>($"api/customers/{id}?page={page}&pageSize={pageSize}", ct);
+
+    public Task<MoneyEntryResult> RecordCustomerPaymentAsync(MoneyEntryCommand command, CancellationToken ct = default) =>
+        SendAsync<MoneyEntryCommand, MoneyEntryResult>(HttpMethod.Post, "api/entries/customer-payments", command, ct);
+
+    // ── Cash Drawer & Reports ─────────────────────────────────────────────────
+
+    public Task<CashDrawerPage> GetCashDrawerAsync(int? sessionId = null, int countsPage = 1, CancellationToken ct = default)
+    {
+        var query = new List<string> { $"countsPage={Math.Max(1, countsPage)}" };
+        if (sessionId.HasValue)
+            query.Add($"sessionId={sessionId.Value}");
+        return GetAsync<CashDrawerPage>($"api/cash-drawer?{string.Join('&', query)}", ct);
+    }
+
+    public Task SelectDrawerLocationAsync(int locationId, CancellationToken ct = default) =>
+        SendNoContentAsync(HttpMethod.Post, "api/cash-drawer/select-location", new SelectLocationRequest(locationId), ct);
+
+    public Task<int> OpenDrawerAsync(OpenCashInput input, CancellationToken ct = default) =>
+        SendAsync<OpenCashInput, int>(HttpMethod.Post, "api/cash-drawer/open", input, ct);
+
+    public Task CloseDrawerAsync(CloseCashInput input, CancellationToken ct = default) =>
+        SendNoContentAsync(HttpMethod.Post, "api/cash-drawer/close", input, ct);
+
+    public Task<int> SubmitCashCountAsync(CashCountInput input, CancellationToken ct = default) =>
+        SendAsync<CashCountInput, int>(HttpMethod.Post, "api/cash-drawer/count", input, ct);
+
+    public Task AcceptVarianceAsync(AcceptVarianceInput input, CancellationToken ct = default) =>
+        SendNoContentAsync(HttpMethod.Post, "api/cash-drawer/accept-variance", input, ct);
+
+    public Task DeleteCashCountAsync(int countId, CancellationToken ct = default) =>
+        DeleteAsync($"api/cash-drawer/count/{countId}", ct);
+
+    public Task TransferCashAsync(CashTransferInput input, CancellationToken ct = default) =>
+        SendNoContentAsync(HttpMethod.Post, "api/cash-drawer/transfer", input, ct);
+
+    public Task AdjustCashAsync(CashAdjustmentInput input, CancellationToken ct = default) =>
+        SendNoContentAsync(HttpMethod.Post, "api/cash-drawer/adjust", input, ct);
+
+    // ── Receiving, Suppliers & Stock Adjustments ──────────────────────────────
+
+    public Task<ReceivingOptions> GetReceivingOptionsAsync(CancellationToken ct = default) =>
+        GetAsync<ReceivingOptions>("api/inventory/options", ct);
+
+    public Task<PagedResult<SupplierRow>> GetSuppliersPagedAsync(
+        string? search = null,
+        string? balanceFilter = null,
+        string? sort = null,
+        int page = 1,
+        int pageSize = 30,
+        CancellationToken ct = default)
+    {
+        var query = new List<string>
+        {
+            $"page={page}",
+            $"pageSize={pageSize}"
+        };
+        if (!string.IsNullOrWhiteSpace(search))
+            query.Add($"search={Uri.EscapeDataString(search.Trim())}");
+        if (!string.IsNullOrWhiteSpace(balanceFilter) && balanceFilter != "all")
+            query.Add($"balanceFilter={Uri.EscapeDataString(balanceFilter)}");
+        if (!string.IsNullOrWhiteSpace(sort))
+            query.Add($"sort={Uri.EscapeDataString(sort)}");
+        return GetAsync<PagedResult<SupplierRow>>($"api/inventory/suppliers?{string.Join('&', query)}", ct);
+    }
+
+    public Task<SupplierDetail?> GetSupplierDetailAsync(int id, int page = 1, int pageSize = 30, CancellationToken ct = default) =>
+        GetOptionalAsync<SupplierDetail>($"api/inventory/suppliers/{id}?page={page}&pageSize={pageSize}", ct);
+
+    public Task<int> CreateSupplierAsync(SupplierInput input, CancellationToken ct = default) =>
+        SendAsync<SupplierInput, int>(HttpMethod.Post, "api/inventory/suppliers", input, ct);
+
+    public Task<int> PaySupplierAsync(SupplierPaymentInput input, CancellationToken ct = default) =>
+        SendAsync<SupplierPaymentInput, int>(HttpMethod.Post, "api/inventory/suppliers/pay", input, ct);
+
+    public Task<StockAdjustmentResult> CreateStockAdjustmentAsync(StockAdjustmentCommand command, CancellationToken ct = default) =>
+        SendAsync<StockAdjustmentCommand, StockAdjustmentResult>(HttpMethod.Post, "api/inventory/adjustments", command, ct);
+
+    public Task<IReadOnlyList<ItemRow>> SearchReceivingItemsAsync(string search, int? locationId = null, CancellationToken ct = default)
+    {
+        var url = $"api/inventory/items?search={Uri.EscapeDataString(search ?? "")}";
+        if (locationId.HasValue)
+            url += $"&locationId={locationId.Value}";
+        return GetAsync<IReadOnlyList<ItemRow>>(url, ct);
+    }
+
+    public Task<ReceiveResult> ReceiveStockAsync(ReceiveCommand command, CancellationToken ct = default) =>
+        SendAsync<ReceiveCommand, ReceiveResult>(HttpMethod.Post, "api/inventory/receipts", command, ct);
+
+    public Task<ReportPage> GetSalesReportAsync(
+        string period = "today",
+        string? search = null,
+        int page = 1,
+        int pageSize = 30,
+        int? locationId = null,
+        int? categoryId = null,
+        int? supplierId = null,
+        string? sort = null,
+        CancellationToken ct = default)
+    {
+        var query = new List<string>
+        {
+            $"period={Uri.EscapeDataString(period)}",
+            $"page={page}",
+            $"pageSize={pageSize}"
+        };
+        if (!string.IsNullOrWhiteSpace(search))
+            query.Add($"search={Uri.EscapeDataString(search.Trim())}");
+        if (locationId.HasValue)
+            query.Add($"locationId={locationId.Value}");
+        if (categoryId.HasValue)
+            query.Add($"categoryId={categoryId.Value}");
+        if (supplierId.HasValue)
+            query.Add($"supplierId={supplierId.Value}");
+        if (!string.IsNullOrWhiteSpace(sort))
+            query.Add($"sort={Uri.EscapeDataString(sort)}");
+        return GetAsync<ReportPage>($"api/reports/sales?{string.Join('&', query)}", ct);
+    }
+
+    // ── HTTP helpers ──────────────────────────────────────────────────────────
+
+    private async Task<T> GetAsync<T>(string path, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await _http.GetAsync(path, ct);
+            return await ReadResponseAsync<T>(response, suppressUnauthorizedEvent: false, ct);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new PosApiException($"Cannot reach store server at {_baseUrl}. {ex.Message}");
+        }
+    }
+
+    private async Task<T?> GetOptionalAsync<T>(string path, CancellationToken ct) where T : class
+    {
+        try
+        {
+            using var response = await _http.GetAsync(path, ct);
+            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.NoContent)
+            {
+                return null;
+            }
+            return await ReadResponseAsync<T>(response, suppressUnauthorizedEvent: false, ct);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new PosApiException($"Cannot reach store server at {_baseUrl}. {ex.Message}");
+        }
+    }
+
+    private async Task<TResult> SendAsync<TInput, TResult>(HttpMethod method, string path, TInput payload, CancellationToken ct)
+    {
+        try
+        {
+            using var request = await CreateProtectedRequestAsync(method, path, ct);
+            request.Content = JsonContent.Create(payload, options: JsonOptions);
+            using var response = await _http.SendAsync(request, ct);
+            if (response.StatusCode == HttpStatusCode.BadRequest)
+            {
+                _csrfToken = null;
+            }
+            return await ReadResponseAsync<TResult>(response, suppressUnauthorizedEvent: false, ct);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new PosApiException($"Cannot reach store server at {_baseUrl}. {ex.Message}");
+        }
+    }
+
+    private async Task SendNoContentAsync<TInput>(HttpMethod method, string path, TInput payload, CancellationToken ct)
+    {
+        try
+        {
+            using var request = await CreateProtectedRequestAsync(method, path, ct);
+            request.Content = JsonContent.Create(payload, options: JsonOptions);
+            using var response = await _http.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                _csrfToken = null;
+                await ReadErrorAndThrowAsync(response, suppressUnauthorizedEvent: false, ct);
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new PosApiException($"Cannot reach store server at {_baseUrl}. {ex.Message}");
+        }
+    }
+
+    private async Task DeleteAsync(string path, CancellationToken ct)
+    {
+        try
+        {
+            using var request = await CreateProtectedRequestAsync(HttpMethod.Delete, path, ct);
+            using var response = await _http.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                _csrfToken = null;
+                await ReadErrorAndThrowAsync(response, suppressUnauthorizedEvent: false, ct);
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new PosApiException($"Cannot reach store server at {_baseUrl}. {ex.Message}");
+        }
+    }
+
+    private async Task<HttpRequestMessage> CreateProtectedRequestAsync(HttpMethod method, string path, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(_csrfToken))
+        {
+            await RefreshAntiforgeryTokenAsync(ct);
+        }
+
+        var request = new HttpRequestMessage(method, path);
+        if (!string.IsNullOrEmpty(_csrfToken))
+        {
+            request.Headers.Add("X-CSRF-TOKEN", _csrfToken);
+        }
+        return request;
+    }
+
+    private async Task RefreshAntiforgeryTokenAsync(CancellationToken ct)
+    {
+        using var response = await _http.GetAsync("api/auth/antiforgery", ct);
+        if (response.IsSuccessStatusCode)
+        {
+            var token = await response.Content.ReadFromJsonAsync<AntiforgeryResponse>(JsonOptions, ct);
+            _csrfToken = token?.Token;
+        }
+    }
+
+    private async Task<T> ReadResponseAsync<T>(HttpResponseMessage response, bool suppressUnauthorizedEvent, CancellationToken ct)
+    {
+        if (!response.IsSuccessStatusCode)
+        {
+            await ReadErrorAndThrowAsync(response, suppressUnauthorizedEvent, ct);
+        }
+
+        var data = await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct);
+        return data ?? throw new PosApiException("The server returned an empty response.", response.StatusCode);
+    }
+
+    private async Task ReadErrorAndThrowAsync(HttpResponseMessage response, bool suppressUnauthorizedEvent, CancellationToken ct)
+    {
+        if (response.StatusCode == HttpStatusCode.Unauthorized && !suppressUnauthorizedEvent)
+        {
+            SessionExpired?.Invoke();
+        }
+
+        var fallback = response.StatusCode switch
+        {
+            HttpStatusCode.Unauthorized => "Your session expired. Sign in again.",
+            HttpStatusCode.Forbidden => "Your account does not have permission for this action.",
+            HttpStatusCode.NotFound => "The requested record was not found.",
+            (HttpStatusCode)423 => "This account is temporarily locked.",
+            _ => $"Request failed ({(int)response.StatusCode})."
+        };
+
+        try
+        {
+            var err = await response.Content.ReadFromJsonAsync<ApiErrorResponse>(JsonOptions, ct);
+            if (!string.IsNullOrWhiteSpace(err?.Message))
+            {
+                fallback = err.Message;
+            }
+        }
+        catch (JsonException)
+        {
+            // Ignore non-JSON error bodies.
+        }
+
+        throw new PosApiException(fallback, response.StatusCode);
+    }
+}

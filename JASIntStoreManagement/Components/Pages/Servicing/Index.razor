@@ -1,0 +1,832 @@
+@page "/servicing"
+@attribute [Authorize(Policy = AppPolicies.MakeSales)]
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using JASIntStoreManagement.Client.DTOs
+@using JASIntStoreManagement.Client.Security
+@using JASIntStoreManagement.Services
+@inject ServicingService Servicing
+@inject NavigationManager Navigation
+@inject IConfiguration Configuration
+
+<PageTitle>Mobile servicing · @(Configuration["StoreName"] ?? "JAS International")</PageTitle>
+
+<div class="page-heading">
+    <div>
+        <nav class="breadcrumb">
+            <a href="/">Dashboard</a>
+            <span>/</span>
+            <span>Mobile servicing</span>
+        </nav>
+        <h1 class="mt-1">Mobile Servicing</h1>
+        <p class="text-sm text-slate-500">Record daily servicing totals and technician profit distributions</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+        <AuthorizeView Policy="@AppPolicies.ManageServicing">
+            <a href="/servicing/technicians" class="btn-secondary">
+                <Icon Name="service" Class="size-4 mr-1.5" />
+                Technicians & rates
+            </a>
+        </AuthorizeView>
+        <AuthorizeView Policy="@AppPolicies.ManageDrawer">
+            <a href="/cash-drawer" class="btn-secondary">
+                <Icon Name="wallet" Class="size-4 mr-1.5" />
+                Cash drawer
+            </a>
+        </AuthorizeView>
+    </div>
+</div>
+
+@if (Error is not null)
+{
+    <p class="error-panel mb-4" role="alert">@Error</p>
+}
+
+@if (SuccessMessage is not null)
+{
+    <div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 flex items-center justify-between" role="status">
+        <div class="flex items-center gap-2">
+            <svg class="size-5 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+            </svg>
+            <span>@SuccessMessage</span>
+        </div>
+        <button type="button" class="text-emerald-700 hover:text-emerald-900" @onclick="() => SuccessMessage = null">✕</button>
+    </div>
+}
+
+@if (PageData is null)
+{
+    <LoadingPanel Message="Loading mobile servicing data…" />
+}
+else
+{
+    <!-- Working Day & Location Filter Bar -->
+    <section class="panel mb-6 p-4">
+        <form method="get" action="/servicing" class="flex flex-wrap items-end justify-between gap-4" data-enhance data-submit-indication="true">
+            <div class="flex flex-wrap items-end gap-3">
+                <div>
+                    <label class="field-label text-xs" for="servicing-date">View day</label>
+                    <input id="servicing-date" name="Date" type="date" class="field py-1.5 text-sm" value="@PageData.Date.ToString("yyyy-MM-dd")" required />
+                </div>
+
+                @if (PageData.Locations.Count > 1)
+                {
+                    <div>
+                        <label class="field-label text-xs" for="filter-location">Location</label>
+                        <select id="filter-location" name="LocationId" class="field py-1.5 text-sm" value="@PageData.LocationId" onchange="this.form.submit()">
+                            @foreach (var loc in PageData.Locations)
+                            {
+                                <option value="@loc.Id">@loc.Name</option>
+                            }
+                        </select>
+                    </div>
+                }
+                else if (PageData.Locations.Count == 1)
+                {
+                    <input type="hidden" name="LocationId" value="@PageData.Locations[0].Id" />
+                }
+
+                <button type="submit" class="btn-secondary py-1.5 text-sm">View</button>
+                <a class="btn-secondary py-1.5 text-sm" href="/servicing">Current working day</a>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <a href="/reports/servicing" class="text-xs font-medium text-slate-500 hover:text-indigo-600 inline-flex items-center gap-1.5">
+                    <Icon Name="history" Class="size-3.5" />
+                    Past servicing history
+                </a>
+            </div>
+        </form>
+    </section>
+
+    <!-- Daily KPIs -->
+    <div class="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div class="metric">
+            <p>Active Technicians</p>
+            <strong>@PageData.Summary.TechnicianCount</strong>
+        </div>
+        <div class="metric">
+            <p>Total Servicing</p>
+            <strong class="text-blue-600">@Money(PageData.Summary.TotalServicingAmount)</strong>
+        </div>
+        <div class="metric">
+            <p>Parts / Material Cost</p>
+            <strong class="text-slate-600">@Money(PageData.Summary.TotalCost)</strong>
+        </div>
+        <div class="metric">
+            <p>Technician Payouts (Upfront)</p>
+            <strong class="text-indigo-600">@Money(PageData.Summary.TotalTechnicianCut)</strong>
+        </div>
+        <div class="metric">
+            <p>Shop Servicing Profit</p>
+            <strong class="text-emerald-600">@Money(PageData.Summary.TotalShopProfit)</strong>
+        </div>
+    </div>
+
+    <!-- Undeposited Profit Banner & One-Click Drawer Deposit -->
+    @if (PageData.Summary.UndepositedShopProfit > 0)
+    {
+        <div class="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-900 shadow-xs">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div class="flex items-start gap-3">
+                    <div class="rounded-lg bg-amber-100 p-2.5 text-amber-700">
+                        <Icon Name="wallet" Class="size-6" />
+                    </div>
+                    <div>
+                        <h3 class="text-base font-semibold text-slate-900">
+                            Undeposited Shop Profit: @Money(PageData.Summary.UndepositedShopProfit)
+                        </h3>
+                        <p class="text-xs text-slate-600 mt-1">
+                            Technicians have already taken their share upfront. Before closing shift, deposit the shop's share into your physical cash drawer.
+                        </p>
+                    </div>
+                </div>
+                <form method="post" @formname="deposit-profit" @onsubmit="DepositToDrawerAsync" data-enhance data-submit-indication="true">
+                    <AntiforgeryToken />
+                    <button type="submit" class="btn-primary whitespace-nowrap shadow-xs py-2.5 px-4 font-semibold" data-pending-text="Depositing…">
+                        Deposit @Money(PageData.Summary.UndepositedShopProfit) to Drawer
+                    </button>
+                </form>
+            </div>
+        </div>
+    }
+
+    <!-- Daily Servicing Form Panel -->
+    <section id="servicing-form-section" class="panel mb-6 p-6">
+        <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 mb-5">
+            <div>
+                <h2 id="servicing-main-heading" class="font-semibold text-slate-900 text-base">Daily Servicing Entry</h2>
+                <p class="text-xs text-slate-500 mt-0.5">
+                    @(PageData.Date == PageData.WorkingDate ? $"Working day · {PageData.WorkingDate:dd MMM yyyy}" : $"Historical day · {PageData.Date:dd MMM yyyy}")
+                </p>
+            </div>
+            @if (PageData.Technicians.Count > 0)
+            {
+                <div class="inline-flex rounded-lg bg-slate-100 p-1 text-xs font-medium">
+                    <button id="tab-btn-batch" type="button" class="rounded-md px-3 py-1.5 bg-white text-slate-900 shadow-xs transition" onclick="window.switchServicingTab('batch')">
+                        ⚡ Multi-Technician Batch
+                    </button>
+                    <button id="tab-btn-single" type="button" class="rounded-md px-3 py-1.5 text-slate-500 hover:text-slate-900 transition" onclick="window.switchServicingTab('single')">
+                        Single Technician / Edit
+                    </button>
+                </div>
+            }
+        </div>
+
+        @if (PageData.Technicians.Count == 0)
+        {
+            <div class="rounded-xl border border-dashed border-slate-300 p-8 text-center">
+                <p class="text-sm text-slate-600 mb-3">No active technicians found.</p>
+                <AuthorizeView Policy="@AppPolicies.ManageServicing">
+                    <a href="/servicing/technicians" class="btn-primary text-xs">Add your first technician</a>
+                </AuthorizeView>
+            </div>
+        }
+        else
+        {
+            <!-- Tab 1: Batch Servicing Entry Grid -->
+            <div id="servicing-tab-batch">
+                <form method="post" @formname="batch-servicing" @onsubmit="SaveBatchAsync" data-enhance data-submit-indication="true">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="BatchForm.Date" value="@PageData.Date.ToString("yyyy-MM-dd")" />
+                    <input type="hidden" name="BatchForm.LocationId" value="@(PageData.LocationId ?? 0)" />
+
+                    @if (PageData.Date != PageData.WorkingDate)
+                    {
+                        <div class="rounded-xl border border-blue-200 bg-blue-50/70 p-3 mb-4 space-y-2">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div class="flex items-center gap-2 text-xs font-semibold text-blue-900">
+                                    <span class="inline-flex items-center justify-center size-5 rounded-full bg-blue-200 text-blue-800 text-[11px] font-bold">i</span>
+                                    <span>Recording servicing for historical day: <strong>@PageData.Date.ToString("dd MMM yyyy")</strong></span>
+                                </div>
+                                <label class="flex items-center gap-2 text-xs font-medium text-blue-900">
+                                    <span>Entry time:</span>
+                                    <input type="time" name="BatchTimeString" class="field bg-white text-xs py-1 px-2.5 max-w-[130px]" value="@(BatchTimeString ?? "12:00")" />
+                                </label>
+                            </div>
+                            <p class="text-[11px] text-blue-700">Entries will be recorded on @PageData.Date.ToString("dd MMM yyyy") at the selected time (defaults to 12:00 PM).</p>
+                        </div>
+                    }
+                    else if (PageData.CanBackdate)
+                    {
+                        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 mb-4 space-y-2">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <label class="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 select-none">
+                                    <input type="checkbox" name="IsBatchBackdating" value="true" checked="@IsBatchBackdating"
+                                           class="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                           onchange="document.getElementById('batch-time-box').classList.toggle('hidden', !this.checked); document.getElementById('batch-time-hint').classList.toggle('hidden', !this.checked)" />
+                                    <span>Specify custom time for this batch (backdate on today)</span>
+                                </label>
+                                <div id="batch-time-box" class="@(IsBatchBackdating ? "" : "hidden")">
+                                    <label class="flex items-center gap-2 text-xs font-medium text-slate-800">
+                                        <span>Entry time:</span>
+                                        <input type="time" name="BatchTimeString" class="field bg-white text-xs py-1 px-2.5 max-w-[130px]" value="@(BatchTimeString ?? "12:00")" />
+                                    </label>
+                                </div>
+                            </div>
+                            <p class="text-[11px] text-slate-500 @(IsBatchBackdating ? "" : "hidden")" id="batch-time-hint">
+                                Entries will be timestamped at the specified time on today's working day (@PageData.WorkingDate.ToString("dd MMM yyyy")).
+                            </p>
+                        </div>
+                    }
+
+                    <div class="table-scroll">
+                        <table id="batch-servicing-table" class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Technician</th>
+                                    <th class="w-44">Servicing Total (@(Configuration["CurrencyCode"] ?? "BDT"))</th>
+                                    <th class="w-44">Parts Cost (@(Configuration["CurrencyCode"] ?? "BDT"))</th>
+                                    <th class="w-28">Commission %</th>
+                                    <th class="text-right w-36">Shop Profit</th>
+                                    <th>Notes (optional)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (var i = 0; i < ActiveTechnicians.Count; i++)
+                                {
+                                    var tech = ActiveTechnicians[i];
+                                    var existingEntry = PageData.Entries.FirstOrDefault(e => e.TechnicianId == tech.Id && !e.IsVoided);
+                                    <tr data-batch-row="true">
+                                        <td>
+                                            <input type="hidden" name="BatchForm.Rows[@i].TechnicianId" value="@tech.Id" />
+                                            <input type="hidden" name="BatchForm.Rows[@i].LocationId" value="@(tech.LocationId > 0 ? tech.LocationId : (PageData.LocationId ?? 0))" />
+                                            <div class="font-medium text-slate-900">@tech.Name</div>
+                                            <div class="text-[11px] text-slate-400">@tech.LocationName · Default: @tech.DefaultCommissionRate.ToString("0.##")%</div>
+                                        </td>
+                                        <td>
+                                            <input type="number" step="0.01" min="0" inputmode="decimal"
+                                                   name="BatchForm.Rows[@i].TotalAmount"
+                                                   class="field py-1.5 text-sm font-semibold text-blue-700 batch-total"
+                                                   placeholder="0.00"
+                                                   value="@(existingEntry != null && existingEntry.TotalAmount > 0 ? existingEntry.TotalAmount.ToString("0.##", CultureInfo.InvariantCulture) : "")" />
+                                        </td>
+                                        <td>
+                                            <input type="number" step="0.01" min="0" inputmode="decimal"
+                                                   name="BatchForm.Rows[@i].TotalCost"
+                                                   class="field py-1.5 text-sm font-semibold text-slate-700 batch-cost"
+                                                   placeholder="0.00"
+                                                   value="@(existingEntry != null && existingEntry.TotalCost > 0 ? existingEntry.TotalCost.ToString("0.##", CultureInfo.InvariantCulture) : "")" />
+                                        </td>
+                                        <td>
+                                            <div class="relative">
+                                                <input type="number" step="0.5" min="0" max="100" inputmode="decimal"
+                                                       name="BatchForm.Rows[@i].CommissionRate"
+                                                       class="field py-1.5 pr-6 text-sm batch-comm"
+                                                       value="@((existingEntry?.CommissionRate ?? tech.DefaultCommissionRate).ToString("0.##", CultureInfo.InvariantCulture))" />
+                                                <span class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2 text-xs text-slate-400">%</span>
+                                            </div>
+                                        </td>
+                                        <td class="text-right">
+                                            <span class="batch-shop-profit font-black text-emerald-700 text-sm">
+                                                @Money(existingEntry?.ShopProfit ?? 0m)
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <input type="text" maxlength="500"
+                                                   name="BatchForm.Rows[@i].Notes"
+                                                   class="field py-1.5 text-xs batch-notes"
+                                                   placeholder="Optional notes"
+                                                   value="@existingEntry?.Notes" />
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                            <tfoot>
+                                <tr class="font-semibold bg-slate-50 border-t-2 border-slate-200">
+                                    <td id="batch-footer-count">@ActiveTechnicians.Count technicians</td>
+                                    <td id="batch-footer-total" class="text-blue-700">0.00 @(Configuration["CurrencyCode"] ?? "BDT")</td>
+                                    <td id="batch-footer-cost" class="text-slate-700">0.00 @(Configuration["CurrencyCode"] ?? "BDT")</td>
+                                    <td></td>
+                                    <td id="batch-footer-shop-profit" class="text-right text-emerald-700 font-bold">0.00 @(Configuration["CurrencyCode"] ?? "BDT")</td>
+                                    <td></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+
+                    <div class="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200">
+                        <p class="text-xs text-slate-500">
+                            Leave amount empty (0.00) for technicians who had no servicing today.
+                        </p>
+                        <button type="submit" class="btn-primary py-2 px-6 font-semibold shadow-xs" data-pending-text="Saving batch…">
+                            Save batch servicing
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Tab 2: Single Technician Servicing Entry & Edit Form -->
+            <div id="servicing-tab-single" class="hidden">
+                <form method="post" @formname="servicing-entry-form" @onsubmit="SaveEntryAsync" data-enhance data-submit-indication="true">
+                    <AntiforgeryToken />
+                    <input type="hidden" id="entry-id" name="EntryForm.Id" value="@EntryForm?.Id" />
+                    <input type="hidden" name="EntryForm.Date" value="@PageData.Date.ToString("yyyy-MM-dd")" />
+                    <input type="hidden" id="entry-location-id" name="EntryForm.LocationId" value="@(EntryForm?.LocationId > 0 ? EntryForm.LocationId : (PageData.LocationId ?? 0))" />
+
+                    @if (PageData.Date != PageData.WorkingDate)
+                    {
+                        <div class="rounded-xl border border-blue-200 bg-blue-50/70 p-3 mb-4 space-y-2">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div class="flex items-center gap-2 text-xs font-semibold text-blue-900">
+                                    <span class="inline-flex items-center justify-center size-5 rounded-full bg-blue-200 text-blue-800 text-[11px] font-bold">i</span>
+                                    <span>Recording servicing for historical day: <strong>@PageData.Date.ToString("dd MMM yyyy")</strong></span>
+                                </div>
+                                <label class="flex items-center gap-2 text-xs font-medium text-blue-900">
+                                    <span>Entry time:</span>
+                                    <input type="time" name="SingleTimeString" class="field bg-white text-xs py-1 px-2.5 max-w-[130px]" value="@(SingleTimeString ?? "12:00")" />
+                                </label>
+                            </div>
+                            <p class="text-[11px] text-blue-700">Entries will be recorded on @PageData.Date.ToString("dd MMM yyyy") at the selected time (defaults to 12:00 PM).</p>
+                        </div>
+                    }
+                    else if (PageData.CanBackdate)
+                    {
+                        <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 mb-4 space-y-2">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <label class="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700 select-none">
+                                    <input type="checkbox" name="IsSingleBackdating" value="true" checked="@IsSingleBackdating"
+                                           class="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                                           onchange="document.getElementById('single-time-box').classList.toggle('hidden', !this.checked)" />
+                                    <span>Specify custom time for this entry (backdate on today)</span>
+                                </label>
+                                <div id="single-time-box" class="@(IsSingleBackdating ? "" : "hidden")">
+                                    <label class="flex items-center gap-2 text-xs font-medium text-slate-800">
+                                        <span>Entry time:</span>
+                                        <input type="time" name="SingleTimeString" class="field bg-white text-xs py-1 px-2.5 max-w-[130px]" value="@(SingleTimeString ?? "12:00")" />
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    }
+
+                    <div class="grid gap-4 md:grid-cols-2 items-start">
+                        <div class="space-y-4">
+                            <div>
+                                <label class="field-label" for="entry-tech">Technician</label>
+                                <select id="entry-tech" name="EntryForm.TechnicianId" class="field font-medium" value="@EntryForm?.TechnicianId" onchange="window.onTechnicianChanged && window.onTechnicianChanged()" required>
+                                    <option value="">Select technician</option>
+                                    @foreach (var tech in PageData.Technicians)
+                                    {
+                                        <option value="@tech.Id" 
+                                                data-commission="@tech.DefaultCommissionRate.ToString("0.##", CultureInfo.InvariantCulture)"
+                                                data-location-id="@tech.LocationId"
+                                                data-location-name="@tech.LocationName">
+                                            @tech.Name (@tech.LocationName, @tech.DefaultCommissionRate.ToString("0.##")% default)
+                                        </option>
+                                    }
+                                </select>
+                                <p id="entry-tech-location-hint" class="text-xs text-slate-500 mt-1">
+                                    Assigned store: <strong class="text-slate-700" id="tech-assigned-loc">@(SelectedTechnician?.LocationName ?? (PageData.Technicians.FirstOrDefault(t => t.Id == EntryForm?.TechnicianId)?.LocationName ?? "Select technician"))</strong>
+                                </p>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="field-label" for="entry-total">Total Servicing Amount</label>
+                                    <input id="entry-total" name="EntryForm.TotalAmount" class="field font-semibold text-blue-700" inputmode="decimal" type="number" step="0.01" min="0" value="@((EntryForm?.TotalAmount ?? 0m) > 0 ? EntryForm!.TotalAmount.ToString("0.##", CultureInfo.InvariantCulture) : "")" placeholder="0.00" oninput="window.updateServicingCalculations && window.updateServicingCalculations()" required />
+                                    <p class="text-[11px] text-slate-400 mt-1">Total collected from customers</p>
+                                </div>
+                                <div>
+                                    <label class="field-label" for="entry-cost">Total Material / Parts Cost</label>
+                                    <input id="entry-cost" name="EntryForm.TotalCost" class="field font-semibold text-slate-700" inputmode="decimal" type="number" step="0.01" min="0" value="@((EntryForm?.TotalCost ?? 0m) > 0 ? EntryForm!.TotalCost.ToString("0.##", CultureInfo.InvariantCulture) : "")" placeholder="0.00" oninput="window.updateServicingCalculations && window.updateServicingCalculations()" />
+                                    <p class="text-[11px] text-slate-400 mt-1">Total spare parts cost</p>
+                                </div>
+                            </div>
+
+                            <div>
+                                <div class="flex items-center justify-between">
+                                    <label class="field-label" for="entry-commission">Commission %</label>
+                                    <span class="text-xs text-slate-400">Default: @(SelectedTechnician?.DefaultCommissionRate.ToString("0.##") ?? "50")%</span>
+                                </div>
+                                <div class="relative">
+                                    <input id="entry-commission" name="EntryForm.CommissionRate" class="field pr-10" inputmode="decimal" type="number" step="0.5" min="0" max="100" value="@((EntryForm?.CommissionRate ?? 50m).ToString("0.##", CultureInfo.InvariantCulture))" oninput="window.updateServicingCalculations && window.updateServicingCalculations()" required />
+                                    <span class="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-sm text-slate-400">%</span>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="field-label" for="entry-notes">Notes (optional)</label>
+                                <input id="entry-notes" name="EntryForm.Notes" class="field" value="@EntryForm?.Notes" maxlength="500" placeholder="Optional notes" />
+                            </div>
+                        </div>
+
+                        <!-- Live Calculation Card & Actions -->
+                        <div class="space-y-4">
+                            <div id="servicing-calc-card" class="rounded-xl border border-slate-200 bg-slate-50/80 p-5 text-xs space-y-3">
+                                <div class="flex items-center justify-between border-b border-slate-200/80 pb-2 mb-1">
+                                    <span class="font-medium text-slate-500 uppercase tracking-wider text-[10px]">Estimated Profit Distribution</span>
+                                    <span id="calc-badge" class="@((EntryForm?.TotalAmount ?? 0m) > 0 ? "badge badge-success text-[10px]" : "badge badge-neutral text-[10px]")">
+                                        @((EntryForm?.TotalAmount ?? 0m) > 0 ? "Calculated" : "Live Preview")
+                                    </span>
+                                </div>
+                                <div class="flex justify-between text-slate-600 text-sm">
+                                    <span>Day's Profit (Servicing − Parts):</span>
+                                    <strong id="calc-profit" class="text-slate-900 font-semibold">@Money(EntryForm?.Profit ?? 0m)</strong>
+                                </div>
+                                <div class="flex justify-between text-indigo-700 text-sm">
+                                    <span id="calc-comm-label">Technician Cut (@((EntryForm?.CommissionRate ?? 50m).ToString("0.##"))% upfront):</span>
+                                    <strong id="calc-tech-cut" class="font-bold">@Money(EntryForm?.TechnicianCut ?? 0m)</strong>
+                                </div>
+                                <div class="flex justify-between border-t border-slate-200 pt-2 text-emerald-800 text-sm font-medium">
+                                    <span>Shop Profit (to Cash Drawer):</span>
+                                    <strong id="calc-shop-profit" class="font-black text-emerald-700">@Money(EntryForm?.ShopProfit ?? 0m)</strong>
+                                </div>
+                                <p id="calc-hint" class="text-[11px] text-slate-400 italic @((EntryForm?.TotalAmount ?? 0m) > 0 ? "hidden" : "")">
+                                    Enter total servicing amount and cost to preview live profit split.
+                                </p>
+                                <p id="calc-warning" class="hidden text-xs font-semibold text-amber-800 bg-amber-100 p-2 rounded-lg"></p>
+                            </div>
+
+                            <div class="flex items-center gap-2 pt-2">
+                                <button id="entry-submit-btn" type="submit" class="btn-primary flex-1 py-2.5 font-semibold" data-pending-text="Saving…">
+                                    @(EntryForm?.Id is not null && EntryForm.Id > 0 ? "Update daily servicing" : "Save daily servicing")
+                                </button>
+                                <button id="entry-cancel-btn" type="button" class="btn-secondary py-2.5 @(EntryForm?.Id is not null && EntryForm.Id > 0 ? "" : "hidden")" onclick="window.cancelServicingEdit()">
+                                    Cancel
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        }
+    </section>
+
+    <!-- Recorded Technician Daily Entries Table -->
+    <section class="panel mb-6">
+        <div class="border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+            <div>
+                <h2 class="font-semibold text-slate-900">Recorded Technician Servicing (@PageData.Entries.Count)</h2>
+                <p class="text-xs text-slate-500 mt-0.5">Servicing totals logged for @PageData.Date.ToString("dd MMM yyyy")</p>
+            </div>
+        </div>
+
+        @if (PageData.Entries.Count == 0)
+        {
+            <div class="p-10 text-center">
+                <div class="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+                    <Icon Name="service" Class="size-6" />
+                </div>
+                <p class="font-medium text-slate-800">No mobile servicing entries recorded for @PageData.Date.ToString("dd MMM yyyy")</p>
+                <p class="text-xs text-slate-500 mt-1">Use the quick batch form above to record servicing totals for active technicians.</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-scroll">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Technician</th>
+                            <th class="text-right">Servicing Total</th>
+                            <th class="text-right">Parts Cost</th>
+                            <th class="text-right">Day Profit</th>
+                            <th class="text-right">Tech Cut (Upfront)</th>
+                            <th class="text-right">Shop Profit</th>
+                            <th class="text-center">Status</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var entry in PageData.Entries)
+                        {
+                            <tr>
+                                <td class="font-medium text-slate-900">
+                                    @entry.TechnicianName
+                                    @if (!string.IsNullOrWhiteSpace(entry.Notes))
+                                    {
+                                        <span class="block text-[11px] text-slate-400">@entry.Notes</span>
+                                    }
+                                </td>
+                                <td class="text-right font-medium text-blue-700">@Money(entry.TotalAmount)</td>
+                                <td class="text-right text-slate-600">@Money(entry.TotalCost)</td>
+                                <td class="text-right font-semibold text-slate-900">@Money(entry.Profit)</td>
+                                <td class="text-right font-semibold text-indigo-700">
+                                    @Money(entry.TechnicianCut)
+                                    <span class="block text-[10px] text-slate-400 font-normal">@entry.CommissionRate.ToString("0.##")%</span>
+                                </td>
+                                <td class="text-right font-black text-emerald-700">@Money(entry.ShopProfit)</td>
+                                <td class="text-center">
+                                    @if (entry.IsDeposited)
+                                    {
+                                        <span class="badge badge-success text-[11px]">Deposited to Drawer</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-warning text-[11px]">Pending Deposit</span>
+                                    }
+                                </td>
+                                <td class="text-right">
+                                    @if (!entry.IsVoided)
+                                    {
+                                        <AuthorizeView Policy="@AppPolicies.ManageServicing">
+                                            <div class="flex items-center justify-end gap-1.5">
+                                                <button type="button" class="btn-secondary py-1 px-2 text-xs" onclick="window.editServicingEntry(@entry.Id, @entry.TechnicianId, @entry.TotalAmount.ToString(CultureInfo.InvariantCulture), @entry.TotalCost.ToString(CultureInfo.InvariantCulture), @entry.CommissionRate.ToString(CultureInfo.InvariantCulture), '@(entry.Notes?.Replace("'", "\\'"))', '@(entry.TechnicianName.Replace("'", "\\'"))')" title="Edit entry">
+                                                    Edit
+                                                </button>
+                                                <form method="post" @formname="@($"delete-entry-{entry.Id}")" @onsubmit="() => DeleteEntryAsync(entry.Id)" class="inline" data-enhance>
+                                                    <AntiforgeryToken />
+                                                    <button type="submit" class="text-xs text-red-600 hover:text-red-800 p-1" title="Delete entry" onclick="return confirm('Delete servicing entry for @entry.TechnicianName?');">
+                                                        ✕
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </AuthorizeView>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr class="font-semibold bg-slate-50 border-t-2 border-slate-200">
+                            <td>Total (@PageData.Entries.Count technicians)</td>
+                            <td class="text-right text-blue-700">@Money(PageData.Summary.TotalServicingAmount)</td>
+                            <td class="text-right text-slate-700">@Money(PageData.Summary.TotalCost)</td>
+                            <td class="text-right text-slate-900">@Money(PageData.Summary.TotalProfit)</td>
+                            <td class="text-right text-indigo-700">@Money(PageData.Summary.TotalTechnicianCut)</td>
+                            <td class="text-right text-emerald-700 font-bold">@Money(PageData.Summary.TotalShopProfit)</td>
+                            <td colspan="2"></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        }
+    </section>
+
+    <!-- Currency & Daily entries state for real-time client-side calculation -->
+    <div id="servicing-entries-metadata" class="hidden"
+         data-currency="@(Configuration["CurrencyCode"] ?? "BDT")"
+         data-entries='@(System.Text.Json.JsonSerializer.Serialize(PageData.Entries.ToDictionary(e => e.TechnicianId.ToString(), e => new { id = e.Id, technicianId = e.TechnicianId, technicianName = e.TechnicianName, totalAmount = e.TotalAmount, totalCost = e.TotalCost, commissionRate = e.CommissionRate, isDeposited = e.IsDeposited, notes = e.Notes ?? "" })))'>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "batch-servicing")]
+    private BatchMobileServicingInput? BatchForm { get; set; }
+
+    [SupplyParameterFromForm(FormName = "batch-servicing")]
+    private string? BatchTimeString { get; set; }
+
+    [SupplyParameterFromForm(FormName = "batch-servicing")]
+    private bool IsBatchBackdating { get; set; }
+
+    [SupplyParameterFromForm(FormName = "servicing-entry-form")]
+    private MobileServicingEntryInput? EntryForm { get; set; }
+
+    [SupplyParameterFromForm(FormName = "servicing-entry-form")]
+    private string? SingleTimeString { get; set; }
+
+    [SupplyParameterFromForm(FormName = "servicing-entry-form")]
+    private bool IsSingleBackdating { get; set; }
+
+    [SupplyParameterFromQuery]
+    public int? LocationId { get; set; }
+
+    [SupplyParameterFromQuery]
+    public string? Date { get; set; }
+
+    private MobileServicingPageData? PageData;
+    private TechnicianDto? SelectedTechnician;
+    private string? Error;
+    private string? SuccessMessage;
+
+    private List<TechnicianDto> ActiveTechnicians
+    {
+        get
+        {
+            if (PageData == null) return [];
+            var storeTechs = PageData.Technicians
+                .Where(t => !t.IsArchived && (!PageData.LocationId.HasValue || t.LocationId == PageData.LocationId.Value || t.LocationId == 0))
+                .ToList();
+            return storeTechs.Count > 0
+                ? storeTechs
+                : PageData.Technicians.Where(t => !t.IsArchived).ToList();
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        EntryForm ??= new();
+        BatchForm ??= new();
+        BatchTimeString ??= "12:00";
+        SingleTimeString ??= "12:00";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await LoadDataAsync(LocationId);
+
+            if (PageData != null && EntryForm != null && EntryForm.TechnicianId == 0 && PageData.Technicians.Count > 0)
+            {
+                var firstTech = PageData.Technicians.First();
+                EntryForm.TechnicianId = firstTech.Id;
+                EntryForm.CommissionRate = firstTech.DefaultCommissionRate;
+                SelectedTechnician = firstTech;
+            }
+        }
+        catch (Exception ex)
+        {
+            Error = ex.Message;
+        }
+    }
+
+    private async Task LoadDataAsync(int? locationId)
+    {
+        Error = null;
+        DateOnly? requestedDate = DateOnly.TryParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate)
+            ? parsedDate
+            : null;
+        PageData = await Servicing.GetMobileServicingPageDataAsync(HttpContext.User, locationId, HttpContext.RequestAborted, requestedDate);
+        if (EntryForm != null)
+        {
+            if (EntryForm.LocationId == 0 && PageData.LocationId.HasValue)
+            {
+                EntryForm.LocationId = PageData.LocationId.Value;
+            }
+            EntryForm.Date = PageData.Date;
+        }
+        if (BatchForm != null)
+        {
+            BatchForm.Date = PageData.Date;
+            BatchForm.LocationId = PageData.LocationId ?? 0;
+        }
+    }
+
+    private async Task SaveBatchAsync()
+    {
+        Error = null;
+        SuccessMessage = null;
+        try
+        {
+            if (BatchForm == null || PageData == null) return;
+            BatchForm.Date = PageData.Date;
+            BatchForm.LocationId = PageData.LocationId ?? 0;
+
+            if (PageData.Date != PageData.WorkingDate)
+            {
+                BatchForm.IsBackdate = true;
+                var time = TimeOnly.TryParse(BatchTimeString, out var t) ? t : new TimeOnly(12, 0);
+                var localDt = PageData.Date.ToDateTime(time);
+                BatchForm.TransactionTime = BusinessTime.FromBusinessWallClockToUtc(localDt, Configuration);
+            }
+            else if (IsBatchBackdating && TimeOnly.TryParse(BatchTimeString, out var t))
+            {
+                BatchForm.IsBackdate = true;
+                var localDt = PageData.WorkingDate.ToDateTime(t);
+                BatchForm.TransactionTime = BusinessTime.FromBusinessWallClockToUtc(localDt, Configuration);
+            }
+            else
+            {
+                BatchForm.IsBackdate = false;
+                BatchForm.TransactionTime = null;
+            }
+
+            var result = await Servicing.SaveBatchMobileServicingAsync(HttpContext.User, BatchForm, HttpContext.RequestAborted);
+            SuccessMessage = $"Recorded servicing for {result.SavedCount} technicians on {PageData.Date:dd MMM yyyy}. Total shop profit: {Money(result.TotalShopProfit)} deposited to cash drawer.";
+
+            BatchForm = new()
+            {
+                Date = PageData.Date,
+                LocationId = PageData.LocationId ?? 0
+            };
+            IsBatchBackdating = false;
+            BatchTimeString = "12:00";
+
+            await LoadDataAsync(PageData.LocationId);
+        }
+        catch (ValidationException ex)
+        {
+            Error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Error = "Failed to save batch servicing: " + ex.Message;
+        }
+    }
+
+    private async Task SaveEntryAsync()
+    {
+        Error = null;
+        SuccessMessage = null;
+        try
+        {
+            if (EntryForm == null || PageData == null) return;
+            EntryForm.Date = PageData.Date;
+            var tech = PageData.Technicians.FirstOrDefault(t => t.Id == EntryForm.TechnicianId);
+            if (tech != null)
+            {
+                EntryForm.LocationId = tech.LocationId;
+            }
+            else if (EntryForm.LocationId <= 0)
+            {
+                EntryForm.LocationId = PageData.LocationId ?? 0;
+            }
+
+            if (PageData.Date != PageData.WorkingDate)
+            {
+                EntryForm.IsBackdate = true;
+                var time = TimeOnly.TryParse(SingleTimeString, out var t) ? t : new TimeOnly(12, 0);
+                var localDt = PageData.Date.ToDateTime(time);
+                EntryForm.TransactionTime = BusinessTime.FromBusinessWallClockToUtc(localDt, Configuration);
+            }
+            else if (IsSingleBackdating && TimeOnly.TryParse(SingleTimeString, out var t))
+            {
+                EntryForm.IsBackdate = true;
+                var localDt = PageData.WorkingDate.ToDateTime(t);
+                EntryForm.TransactionTime = BusinessTime.FromBusinessWallClockToUtc(localDt, Configuration);
+            }
+            else
+            {
+                EntryForm.IsBackdate = false;
+                EntryForm.TransactionTime = null;
+            }
+
+            var isUpdate = EntryForm.Id is not null && EntryForm.Id > 0;
+            var entryId = await Servicing.SaveMobileServicingEntryAsync(HttpContext.User, EntryForm, HttpContext.RequestAborted);
+
+            var profit = EntryForm.Profit;
+            var techCut = EntryForm.TechnicianCut;
+            var shopProfit = EntryForm.ShopProfit;
+
+            SuccessMessage = isUpdate
+                ? $"Updated daily servicing for {tech?.Name ?? "Technician"}: Profit {Money(profit)} (Technician cut: {Money(techCut)}, Shop profit: {Money(shopProfit)})."
+                : (EntryForm.IsBackdate
+                    ? $"Recorded historical servicing for {tech?.Name ?? "Technician"}: Profit {Money(profit)} (Technician cut: {Money(techCut)}, Shop profit: {Money(shopProfit)}). Deposited to cash drawer on {PageData.Date:yyyy-MM-dd}."
+                    : $"Recorded daily servicing for {tech?.Name ?? "Technician"}: Profit {Money(profit)} (Technician cut: {Money(techCut)}, Shop profit: {Money(shopProfit)}). Deposited to cash drawer.");
+
+            EntryForm = new MobileServicingEntryInput
+            {
+                LocationId = PageData.LocationId ?? 0,
+                Date = PageData.Date,
+                CommissionRate = 50m
+            };
+            IsSingleBackdating = false;
+            SingleTimeString = "12:00";
+
+            await LoadDataAsync(PageData.LocationId);
+        }
+        catch (ValidationException ex)
+        {
+            Error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Error = "Failed to save mobile servicing entry: " + ex.Message;
+        }
+    }
+
+    private async Task DeleteEntryAsync(int entryId)
+    {
+        Error = null;
+        SuccessMessage = null;
+        try
+        {
+            await Servicing.DeleteMobileServicingEntryAsync(HttpContext.User, entryId, HttpContext.RequestAborted);
+            SuccessMessage = "Servicing entry deleted.";
+            await LoadDataAsync(PageData?.LocationId);
+        }
+        catch (Exception ex)
+        {
+            Error = ex.Message;
+        }
+    }
+
+    private async Task DepositToDrawerAsync()
+    {
+        Error = null;
+        SuccessMessage = null;
+        try
+        {
+            if (PageData?.LocationId == null)
+            {
+                throw new ValidationException("No location selected for drawer deposit.");
+            }
+
+            var result = await Servicing.DepositServicingProfitAsync(
+                HttpContext.User,
+                PageData.Date,
+                PageData.LocationId.Value,
+                HttpContext.RequestAborted);
+
+            SuccessMessage = $"Successfully deposited {Money(result.DepositedAmount)} servicing profit ({result.EntriesCount} technicians) into active cash drawer.";
+            await LoadDataAsync(PageData.LocationId);
+        }
+        catch (ValidationException ex)
+        {
+            Error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Error = "Deposit failed: " + ex.Message;
+        }
+    }
+
+    private string Money(decimal amount) => $"{amount:N2} {Configuration["CurrencyCode"] ?? "BDT"}";
+}

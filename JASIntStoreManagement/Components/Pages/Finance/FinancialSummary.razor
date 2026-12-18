@@ -1,0 +1,153 @@
+@page "/finance/summary"
+@page "/finance/closing"
+@page "/finance/day"
+@page "/finance/month"
+@attribute [Authorize(Policy = AppPolicies.ViewFinancialReports)]
+@inject ClosingService Closings
+@inject AppSettingsService AppSettings
+@inject NavigationManager Navigation
+@inject IConfiguration Configuration
+
+<PageTitle>@(Kind == ClosingKind.Month ? "Month Financial Summary" : "Day Financial Summary") · @(Configuration["StoreName"] ?? "JAS International")</PageTitle>
+<div class="page-heading no-print">
+    <div>
+        <h1>@(Kind == ClosingKind.Month ? "Monthly Financial Summary" : "Daily Financial Summary")</h1>
+    </div>
+    <div class="flex flex-wrap gap-2">
+        <a class="btn-primary" href="@($"/api/finance/summary.xlsx?date={Selected:yyyy-MM-dd}&period={PeriodValue}{(LocationId.HasValue ? $"&locationId={LocationId.Value}" : "")}")" data-enhance-nav="false">Export Excel</a>
+        <button type="button" class="btn-secondary" data-print>Print / PDF</button>
+    </div>
+</div>
+
+<form method="get" action="@(Kind == ClosingKind.Month ? "/finance/month" : "/finance/day")" class="no-print panel mb-5 flex flex-wrap items-end gap-3 p-4" data-enhance data-submit-indication="true">
+    @if (Kind == ClosingKind.Month && Date.HasValue)
+    {
+        <input type="hidden" name="date" value="@Date.Value.ToString("yyyy-MM-dd")" />
+    }
+    @if (ActiveTab != "profit")
+    {
+        <input type="hidden" name="tab" value="@ActiveTab" />
+    }
+    <div>
+        <label class="field-label" for="summary-date">@(Kind == ClosingKind.Month ? "Month" : "Day")</label>
+        @if (Kind == ClosingKind.Month)
+        {
+            <input id="summary-date" type="month" name="month" class="field" value="@Selected.ToString("yyyy-MM")" required />
+        }
+        else
+        {
+            <input id="summary-date" type="date" name="date" class="field" value="@Selected.ToString("yyyy-MM-dd")" required />
+        }
+    </div>
+    <div>
+        <label class="field-label" for="location-filter">Stock location</label>
+        <select id="location-filter" name="locationId" class="field">
+            <option value="">All locations</option>
+            @foreach (var loc in Locations)
+            {
+                <option value="@loc.Id" selected="@(LocationId == loc.Id)">@loc.Name</option>
+            }
+        </select>
+    </div>
+    <button type="submit" class="btn-primary">Apply filters</button>
+    <a href="@SwitchPeriodLink" class="btn-secondary">@(Kind == ClosingKind.Month ? "Daily finance" : "Monthly finance")</a>
+    @if (Kind == ClosingKind.Month)
+    {
+        <a href="@($"/finance/report?locationId={LocationId}")" class="btn-secondary">Finance Report</a>
+    }
+    <a href="/finance" class="btn-secondary">Finance overview</a>
+</form>
+
+@if (Error is not null)
+{
+    <p class="error-panel" role="alert">@Error</p>
+}
+
+@if (!Initialized)
+{
+    <LoadingPanel Message="Loading financial calculation…" />
+}
+else
+{
+    <FinanceLoad TData="ClosingTotals" Load="LoadAsync" Message="Calculating dynamic summary…">
+        <ChildContent Context="loaded">
+            @if (Kind == ClosingKind.Month && loaded.Monthly is { } monthly)
+            {
+                <MonthlyBreakdown Data="monthly" Totals="loaded" ActiveTab="@ActiveTab" ReturnDate="ReturnDate" ShowDelivery="OnlineDeliveryEnabled" />
+            }
+            else
+            {
+                <FinancialSummaryView Data="loaded" ActiveTab="@ActiveTab" ShowDelivery="OnlineDeliveryEnabled" />
+            }
+        </ChildContent>
+    </FinanceLoad>
+}
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    public DateOnly? Date { get; set; }
+
+    [SupplyParameterFromQuery]
+    public string? Period { get; set; }
+
+    [SupplyParameterFromQuery]
+    public string? Month { get; set; }
+
+    [SupplyParameterFromQuery(Name = "locationId")]
+    public int? LocationId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "tab")]
+    public string? Tab { get; set; }
+
+    private IReadOnlyList<StockLocationOption> Locations = [];
+    private DateOnly Selected;
+    private string? Error;
+    private bool Initialized;
+    private ClosingKind Kind;
+    private bool OnlineDeliveryEnabled;
+    private string PeriodValue => Kind == ClosingKind.Month ? "month" : "day";
+
+    private string ActiveTab => (Kind, Tab) switch
+    {
+        (ClosingKind.Month, "balances" or "suppliers" or "activity" or "forecast") => Tab!,
+        (ClosingKind.Day, "payments" or "drawers") => Tab!,
+        _ => "profit"
+    };
+    private DateOnly ReturnDate => Date is { } day && day.Year == Selected.Year && day.Month == Selected.Month ? day : Selected;
+    private string SwitchPeriodLink =>
+        (Kind == ClosingKind.Month ? $"/finance/day?date={ReturnDate:yyyy-MM-dd}" : $"/finance/month?month={Selected:yyyy-MM}&date={Selected:yyyy-MM-dd}")
+        + $"&locationId={LocationId}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            OnlineDeliveryEnabled = (await AppSettings.GetAsync(HttpContext.RequestAborted)).OnlineDeliveryEnabled;
+            var path = new Uri(Navigation.Uri).AbsolutePath;
+            Kind = path == "/finance/month" || ((path is "/finance/closing" or "/finance/summary") && Period == "month")
+                ? ClosingKind.Month
+                : ClosingKind.Day;
+            Locations = await Closings.LocationsAsync(HttpContext.User, HttpContext.RequestAborted);
+            Selected = Date ?? await Closings.SelectedAsync(HttpContext.User, HttpContext.RequestAborted);
+            if (Kind == ClosingKind.Month)
+            {
+                if (DateOnly.TryParseExact($"{Month}-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var month))
+                {
+                    Selected = month;
+                }
+                Selected = new(Selected.Year, Selected.Month, 1);
+            }
+            Initialized = true;
+        }
+        catch (Exception ex)
+        {
+            Error = ex.Message;
+        }
+    }
+
+    private Task<ClosingTotals> LoadAsync() => Closings.ReadAsync(HttpContext.User, Selected, Kind, HttpContext.RequestAborted, LocationId, includeForecast: false);
+}

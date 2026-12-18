@@ -1,0 +1,710 @@
+@page "/"
+@using JASIntStoreManagement.Components.Pages.Finance
+@attribute [Authorize]
+@attribute [StreamRendering]
+@inject InventoryService Inventory
+@inject AppSettingsService AppSettings
+@inject IAuthorizationService Authorization
+@inject ILogger<Home> Logger
+
+<PageTitle>Dashboard · @(Configuration["StoreName"] ?? "JAS International")</PageTitle>
+
+@if (Data is null && !Failed)
+{
+    <LoadingPanel Message="Getting your store overview ready…" />
+}
+else if (Failed)
+{
+    <p role="alert" class="error-panel">
+        We couldn't load the dashboard right now.
+        <a href="/" class="underline">Try again</a>
+    </p>
+}
+else if (Data is not null)
+{
+    var data = Data;
+    <!-- Store Overview Header -->
+    <div class="mb-7 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+            <p class="eyebrow">@Greeting, @(DisplayName)</p>
+            <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Today at the Store</h1>
+            <p class="mt-1 text-sm text-slate-500">A quick look at today's sales, cash drawer balance, and inventory health.</p>
+            <div class="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                <span class="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 font-semibold text-blue-700">
+                    <Icon Name="receipt" Class="size-3.5" />
+                    @data.BusinessDate.ToString("dddd, dd MMM yyyy")
+                </span>
+                <span class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-700">
+                    <Icon Name="dashboard" Class="size-3.5 text-slate-500" />
+                    @(data.LocationName ?? "All Locations")
+                </span>
+                <span class="inline-flex items-center gap-1.5 rounded-full @(data.OpenDrawersCount > 0 ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600") px-2.5 py-1 font-medium">
+                    <span class="size-1.5 rounded-full @(data.OpenDrawersCount > 0 ? "bg-emerald-500 animate-pulse" : "bg-slate-400")"></span>
+                    @(data.OpenDrawersCount > 0 ? $"{data.OpenDrawersCount} drawer{(data.OpenDrawersCount == 1 ? "" : "s")} open" : "Drawers closed")
+                </span>
+            </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+            <AuthorizeView Policy="@AppPolicies.MakeSales">
+                <a href="/sales" class="btn-primary shadow-xs">
+                    <Icon Name="cart" Class="size-4" />
+                    New Sale / POS
+                </a>
+            </AuthorizeView>
+
+            <AuthorizeView Policy="@AppPolicies.ManageInventory">
+                <a href="/receiving" class="btn-secondary">
+                    <Icon Name="receive" Class="size-4" />
+                    Receive stock
+                </a>
+            </AuthorizeView>
+        </div>
+    </div>
+
+    <AuthorizeView Policy="@AppPolicies.ManageUsers">
+        <JASIntStoreManagement.Components.Pages.Finance.WorkdayBoard />
+    </AuthorizeView>
+
+    <!-- Hero 4-Card KPI Grid -->
+    <div class="grid gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-4">
+        <!-- Today's Sales Card -->
+        <AuthorizeView Policy="@AppPolicies.MakeSales">
+            <a href="/reports/sales" class="metric-sales group">
+                <span class="metric-icon-emerald">
+                    <Icon Name="cart" />
+                </span>
+                <p>Today's Sales</p>
+                <strong class="tabular-nums">@Money(data.TodaySales)</strong>
+                <div class="mt-2.5 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                    <span class="text-slate-500">@data.TodayOrdersCount @(data.TodayOrdersCount == 1 ? "order" : "orders") completed</span>
+                    <AuthorizeView Policy="@AppPolicies.ManageUsers" Context="profitAuth">
+                        @if (data.TodayProfit is not null)
+                        {
+                            <span class="rounded-full bg-emerald-100/90 px-2 py-0.5 font-semibold text-emerald-800 tabular-nums ring-1 ring-emerald-600/20" title="Estimated gross margin">
+                                +@Money(data.TodayProfit.Value) profit
+                            </span>
+                        }
+                    </AuthorizeView>
+                </div>
+            </a>
+        </AuthorizeView>
+
+        <!-- Present Funds Card -->
+        <AuthorizeView Policy="@AppPolicies.ManageDrawer">
+            <a href="/cash-drawer" class="metric-funds group">
+                <span class="metric-icon-blue">
+                    <Icon Name="cash" />
+                </span>
+                <p>Present Funds</p>
+                <strong class="tabular-nums">@Money(data.OfficeCash + (data.BankBalance ?? 0m))</strong>
+                <div class="mt-2.5 flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500">
+                    <span>Cash: @Money(data.OfficeCash)</span>
+                    @if (data.BankBalance is not null)
+                    {
+                        <span>Bank: @Money(data.BankBalance.Value)</span>
+                    }
+                </div>
+                <span class="mt-2.5 flex items-center gap-1.5 text-[11px] text-blue-700/80 font-medium">
+                    <span class="size-1.5 rounded-full @(data.OpenDrawersCount > 0 ? "bg-emerald-500 animate-pulse" : "bg-slate-400")"></span>
+                    @data.OpenDrawersCount of @data.TotalDrawersCount drawers open
+                </span>
+            </a>
+        </AuthorizeView>
+
+        <!-- Units in Stock Card -->
+        <a href="/items" class="metric-stock group">
+            <span class="metric-icon-amber">
+                <Icon Name="box" />
+            </span>
+            <p>Units in Stock</p>
+            <strong class="tabular-nums">@data.Stock.ToString("N0")</strong>
+            <div class="mt-2.5 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                <span class="text-slate-500">@data.Items products in catalog</span>
+                @if (data.OutOfStock > 0)
+                {
+                    <span class="rounded-full bg-amber-100/90 px-2 py-0.5 font-semibold text-amber-800 ring-1 ring-amber-600/20">@data.OutOfStock out of stock</span>
+                }
+                else
+                {
+                    <span class="rounded-full bg-emerald-100/80 px-2 py-0.5 font-medium text-emerald-800">All stocked</span>
+                }
+            </div>
+        </a>
+
+        <!-- Inventory Valuation / Staff Card -->
+        <div class="metric-valuation">
+            <span class="metric-icon-purple">
+                <Icon Name="wallet" />
+            </span>
+            @if (data.StockValue is not null)
+            {
+                <p>Inventory Valuation</p>
+                <strong class="tabular-nums text-2xl!">@Money(data.StockValue.Value)</strong>
+                <div class="mt-2.5 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                    <span class="text-slate-500">Total stock cost value</span>
+                    <AuthorizeView Policy="@AppPolicies.ManageInventory">
+                        @if (data.SupplierDue is not null && data.SupplierDue.Value > 0)
+                        {
+                            <a href="/suppliers" class="rounded-full bg-red-100/90 px-2 py-0.5 font-semibold text-red-800 ring-1 ring-red-600/20 hover:underline" title="Outstanding supplier balance">
+                                Due: @Money(data.SupplierDue.Value)
+                            </a>
+                        }
+                        else if (data.SupplierDue is not null)
+                        {
+                            <span class="rounded-full bg-emerald-100/80 px-2 py-0.5 font-medium text-emerald-800">All paid up</span>
+                        }
+                    </AuthorizeView>
+                </div>
+            }
+            else
+            {
+                <p>Counter Status</p>
+                <strong class="text-2xl!">@(data.OpenDrawersCount > 0 ? "Open" : "Closed")</strong>
+                <span class="metric-note">@(data.LocationName ?? "Ready for sales")</span>
+            }
+        </div>
+    </div>
+
+    @if (data.BusinessAlerts.Count > 0)
+    {
+        <section class="mt-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm" aria-label="Actionable business alerts">
+            <div class="mb-3 flex items-center justify-between gap-2">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Smart Business Alerts</h2>
+                <span class="text-xs text-slate-400">@data.BusinessAlerts.Count @(data.BusinessAlerts.Count == 1 ? "item" : "items") requiring attention</span>
+            </div>
+            <div class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                @foreach (var alert in data.BusinessAlerts)
+                {
+                    var cardClass = alert.Severity == "warning"
+                        ? "border-amber-200 bg-amber-50/70"
+                        : "border-blue-200 bg-blue-50/60";
+                    var titleClass = alert.Severity == "warning" ? "text-amber-900" : "text-slate-900";
+                    <a href="@alert.ActionHref" class="flex items-start justify-between gap-3 rounded-lg border px-3.5 py-2.5 transition-colors hover:bg-white @cardClass">
+                        <div class="min-w-0">
+                            <p class="text-xs font-semibold @titleClass">@alert.Title</p>
+                            <p class="mt-0.5 text-xs text-slate-600 line-clamp-2">@alert.Detail</p>
+                        </div>
+                        <span class="shrink-0 text-[11px] font-semibold text-blue-700 whitespace-nowrap">@alert.ActionLabel &rarr;</span>
+                    </a>
+                }
+            </div>
+        </section>
+    }
+
+    <AuthorizeView Policy="@AppPolicies.ViewFinancialReports">
+        <DashboardMonthPaceCard />
+    </AuthorizeView>
+
+    <!-- Dual-Panel Command Hub -->
+    <div class="mt-7 grid gap-6 grid-cols-1 xl:grid-cols-[2fr_1fr]">
+        <!-- Left: Multi-View Activity Hub -->
+        <section class="panel">
+            <div class="border-b border-slate-100 px-5 pt-4 pb-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
+                        <AuthorizeView Policy="@AppPolicies.MakeSales">
+                            <a href="@TabUrl("sales")" class="@TabChipClass("sales")">
+                                <Icon Name="cart" Class="size-4" />
+                                <span>Today's Sales</span>
+                                <span class="@TabBadgeClass("sales")">@data.TodayOrdersCount</span>
+                            </a>
+                        </AuthorizeView>
+
+                        <AuthorizeView Policy="@AppPolicies.ManageInventory">
+                            <a href="@TabUrl("deliveries")" class="@TabChipClass("deliveries")">
+                                <Icon Name="receive" Class="size-4" />
+                                <span>Recent Deliveries</span>
+                                <span class="@TabBadgeClass("deliveries")">@data.TotalReceiptsCount</span>
+                            </a>
+                        </AuthorizeView>
+
+                        <a href="@TabUrl("alerts")" class="@TabChipClass("alerts")">
+                            <Icon Name="alert" Class="@(data.StockAlertsCount > 0 ? "size-4 text-amber-500" : "size-4")" />
+                            <span>Stock Alerts</span>
+                            @if (data.StockAlertsCount > 0)
+                            {
+                                <span class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700">@data.StockAlertsCount</span>
+                            }
+                            else
+                            {
+                                <span class="@TabBadgeClass("alerts")">0</span>
+                            }
+                        </a>
+                    </div>
+
+                    <div>
+                        @if (ResolvedTab == "sales")
+                        {
+                            <AuthorizeView Policy="@AppPolicies.MakeSales">
+                                <a href="/reports/sales" class="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline">
+                                    All sales
+                                    <Icon Name="arrow" Class="size-3" />
+                                </a>
+                            </AuthorizeView>
+                        }
+                        else if (ResolvedTab == "deliveries")
+                        {
+                            <AuthorizeView Policy="@AppPolicies.ManageInventory">
+                                <a href="/reports/receiving" class="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline">
+                                    All receipts
+                                    <Icon Name="arrow" Class="size-3" />
+                                </a>
+                            </AuthorizeView>
+                        }
+                        else if (ResolvedTab == "alerts")
+                        {
+                            <a href="/items" class="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline">
+                                All items
+                                <Icon Name="arrow" Class="size-3" />
+                            </a>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            @if (ResolvedTab == "sales")
+            {
+                @if (data.RecentSales.Count == 0)
+                {
+                    <div class="empty-state">
+                        <Icon Name="cart" Class="size-10 text-slate-300" />
+                        <p class="font-medium text-slate-700">No sales yet today</p>
+                        <p class="text-xs text-slate-500">Sales made at the counter will show up here right away.</p>
+                        <AuthorizeView Policy="@AppPolicies.MakeSales">
+                            <a href="/sales" class="btn-primary mt-2">
+                                <Icon Name="plus" Class="size-4" />
+                                Start a new sale
+                            </a>
+                        </AuthorizeView>
+                    </div>
+                }
+                else
+                {
+                    <div class="table-scroll">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Receipt</th>
+                                    <th>Time</th>
+                                    <th>Cashier</th>
+                                    <th>Customer</th>
+                                    <th>Items</th>
+                                    <th class="text-right">Total</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var sale in data.RecentSales)
+                                {
+                                    <tr>
+                                        <td class="font-semibold">
+                                            <a href="/sales/@sale.Id/bill" class="text-blue-600 hover:underline">
+                                                @sale.ReceiptNumber
+                                            </a>
+                                        </td>
+                                        <td class="tabular-nums text-slate-500">
+                                            @sale.SoldAt.ToBusinessTime(Configuration).ToString("HH:mm")
+                                        </td>
+                                        <td class="text-slate-700">@sale.Cashier</td>
+                                        <td>
+                                            <span class="max-w-[140px] truncate block text-slate-700" title="@sale.Customer">
+                                                @sale.Customer
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-slate-100 text-slate-700">
+                                                @sale.ItemCount @(sale.ItemCount == 1 ? "item" : "items")
+                                            </span>
+                                        </td>
+                                        <td class="text-right font-semibold tabular-nums text-slate-900">
+                                            @Money(sale.Total)
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+            else if (ResolvedTab == "deliveries")
+            {
+                @if (data.Receipts.Count == 0)
+                {
+                    <div class="empty-state">
+                        <Icon Name="receive" Class="size-10 text-slate-300" />
+                        <p class="font-medium text-slate-700">No stock deliveries logged yet</p>
+                        <p class="text-xs text-slate-500">Deliveries received from suppliers will appear here.</p>
+                        <AuthorizeView Policy="@AppPolicies.ManageInventory">
+                            <a href="/receiving" class="btn-secondary mt-2">
+                                <Icon Name="receive" Class="size-4" />
+                                Receive stock
+                            </a>
+                        </AuthorizeView>
+                    </div>
+                }
+                else
+                {
+                    <div class="table-scroll">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Supplier</th>
+                                    <th>Date</th>
+                                    <th class="text-right">Total</th>
+                                    <th class="text-right">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var receipt in data.Receipts)
+                                {
+                                    var unpaid = receipt.Total - receipt.Paid;
+                                    <tr>
+                                        <td class="font-medium text-slate-900">
+                                            <a href="/receiving/@receipt.Id" class="text-blue-600 hover:underline">
+                                                @receipt.Supplier
+                                            </a>
+                                        </td>
+                                        <td class="tabular-nums text-slate-500">
+                                            @receipt.At.ToBusinessTime(Configuration).ToString("dd MMM, HH:mm")
+                                        </td>
+                                        <td class="text-right font-medium tabular-nums text-slate-900">
+                                            @Money(receipt.Total)
+                                        </td>
+                                        <td class="text-right">
+                                            @if (unpaid > 0)
+                                            {
+                                                <span class="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
+                                                    @Money(unpaid) due
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                                                    Paid in full
+                                                </span>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+            else if (ResolvedTab == "alerts")
+            {
+                @if (data.StockAlerts.Count == 0)
+                {
+                    <div class="empty-state">
+                        <div class="flex size-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 mb-1">
+                            <Icon Name="check" Class="size-6" />
+                        </div>
+                        <p class="font-medium text-slate-700">Everything is well-stocked</p>
+                        <p class="text-xs text-slate-500">No items are running low or out of stock right now.</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="table-scroll">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Item</th>
+                                    <th>Barcode</th>
+                                    <th>Supplier</th>
+                                    <th>Stock Level</th>
+                                    <th class="text-right">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var alert in data.StockAlerts)
+                                {
+                                    <tr>
+                                        <td class="font-medium">
+                                            <a href="/items/@alert.Id" class="text-slate-900 hover:text-blue-600 hover:underline">
+                                                @alert.Name
+                                            </a>
+                                        </td>
+                                        <td class="font-mono text-xs text-slate-500">
+                                            @(alert.Barcode ?? "—")
+                                        </td>
+                                        <td class="text-slate-600">@alert.Supplier</td>
+                                        <td>
+                                            @if (alert.Stock <= 0)
+                                            {
+                                                <span class="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700">
+                                                    <span class="size-1.5 rounded-full bg-red-600"></span>
+                                                    Out of stock
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700" title="@($"Reorder threshold: {alert.ReorderLevel}")">
+                                                    <span class="size-1.5 rounded-full bg-amber-600"></span>
+                                                    @alert.Stock.ToString("0.###") @alert.Unit left (threshold @alert.ReorderLevel)
+                                                </span>
+                                            }
+                                        </td>
+                                        <td class="text-right">
+                                            @if (CanManageInventory)
+                                            {
+                                                <a href="/receiving" class="text-xs font-semibold text-blue-600 hover:underline">
+                                                    Restock &rarr;
+                                                </a>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+        </section>
+
+        <!-- Right: Quick Actions & Shop Summary -->
+        <div class="space-y-6">
+            <!-- Quick Actions Panel -->
+            <section class="panel">
+                <div class="panel-heading">
+                    <h2>Quick Actions</h2>
+                    <span class="text-xs text-slate-400">Common tasks</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2.5 p-4">
+                    <AuthorizeView Policy="@AppPolicies.MakeSales">
+                        <a href="/sales" class="launch-tile launch-tile-emerald">
+                            <div class="launch-badge launch-badge-emerald">
+                                <Icon Name="cart" Class="size-4" />
+                            </div>
+                            <span class="text-xs font-semibold text-slate-900">New Sale</span>
+                            <span class="text-[10px] text-slate-500">Open POS counter</span>
+                        </a>
+                    </AuthorizeView>
+
+                    <AuthorizeView Policy="@AppPolicies.ManageInventory">
+                        <a href="/receiving" class="launch-tile launch-tile-sky">
+                            <div class="launch-badge launch-badge-sky">
+                                <Icon Name="receive" Class="size-4" />
+                            </div>
+                            <span class="text-xs font-semibold text-slate-900">Receive Stock</span>
+                            <span class="text-[10px] text-slate-500">Record delivery</span>
+                        </a>
+                    </AuthorizeView>
+
+                    <AuthorizeView Policy="@AppPolicies.ManageDrawer">
+                        <a href="/cash-drawer" class="launch-tile launch-tile-indigo">
+                            <div class="launch-badge launch-badge-indigo">
+                                <Icon Name="cash" Class="size-4" />
+                            </div>
+                            <span class="text-xs font-semibold text-slate-900">Cash Drawers</span>
+                            <span class="text-[10px] text-slate-500">Open or count</span>
+                        </a>
+                    </AuthorizeView>
+
+                    <AuthorizeView Policy="@AppPolicies.ManageInventory">
+                        <a href="/items/new" class="launch-tile launch-tile-purple">
+                            <div class="launch-badge launch-badge-purple">
+                                <Icon Name="plus" Class="size-4" />
+                            </div>
+                            <span class="text-xs font-semibold text-slate-900">Add Item</span>
+                            <span class="text-[10px] text-slate-500">New product</span>
+                        </a>
+                    </AuthorizeView>
+
+                    <AuthorizeView Policy="@AppPolicies.ManageUsers">
+                        <a href="/finance/day" class="launch-tile launch-tile-amber">
+                            <div class="launch-badge launch-badge-amber">
+                                <Icon Name="receipt" Class="size-4" />
+                            </div>
+                            <span class="text-xs font-semibold text-slate-900">Day Finance</span>
+                            <span class="text-[10px] text-slate-500">Daily summary</span>
+                        </a>
+                    </AuthorizeView>
+
+                    <AuthorizeView Policy="@AppPolicies.ManageInventory">
+                        <a href="/stock/takes" class="launch-tile launch-tile-teal">
+                            <div class="launch-badge launch-badge-teal">
+                                <Icon Name="dashboard" Class="size-4" />
+                            </div>
+                            <span class="text-xs font-semibold text-slate-900">Stock Take</span>
+                            <span class="text-[10px] text-slate-500">Check stock counts</span>
+                        </a>
+                    </AuthorizeView>
+
+                    <AuthorizeView Policy="@AppPolicies.ManageInventory">
+                        <NotAuthorized>
+                            <AuthorizeView Policy="@AppPolicies.MakeSales" Context="salesTiles">
+                                <Authorized>
+                                    <a href="/customers" class="launch-tile launch-tile-purple">
+                                        <div class="launch-badge launch-badge-purple">
+                                            <Icon Name="users" Class="size-4" />
+                                        </div>
+                                        <span class="text-xs font-semibold text-slate-900">Customers</span>
+                                        <span class="text-[10px] text-slate-500">Balances & dues</span>
+                                    </a>
+                                    <a href="/reports/sales" class="launch-tile launch-tile-teal">
+                                        <div class="launch-badge launch-badge-teal">
+                                            <Icon Name="history" Class="size-4" />
+                                        </div>
+                                        <span class="text-xs font-semibold text-slate-900">Sales History</span>
+                                        <span class="text-[10px] text-slate-500">Order lookup</span>
+                                    </a>
+                                </Authorized>
+                                <NotAuthorized>
+                                    <a href="/items" class="launch-tile launch-tile-purple">
+                                        <div class="launch-badge launch-badge-purple">
+                                            <Icon Name="box" Class="size-4" />
+                                        </div>
+                                        <span class="text-xs font-semibold text-slate-900">Items Catalog</span>
+                                        <span class="text-[10px] text-slate-500">Browse products</span>
+                                    </a>
+                                    <a href="/inventory" class="launch-tile launch-tile-teal">
+                                        <div class="launch-badge launch-badge-teal">
+                                            <Icon Name="dashboard" Class="size-4" />
+                                        </div>
+                                        <span class="text-xs font-semibold text-slate-900">Stock Balances</span>
+                                        <span class="text-[10px] text-slate-500">View quantities</span>
+                                    </a>
+                                </NotAuthorized>
+                            </AuthorizeView>
+                        </NotAuthorized>
+                    </AuthorizeView>
+                </div>
+            </section>
+
+            <!-- Shop & Register Summary Panel -->
+            <section class="panel">
+                <div class="panel-heading">
+                    <h2>Shop &amp; Register Summary</h2>
+                    <span class="inline-flex size-2 rounded-full @(data.OpenDrawersCount > 0 ? "bg-emerald-500 animate-pulse" : "bg-slate-300")" title="@(data.OpenDrawersCount > 0 ? "Registers active" : "No open registers")"></span>
+                </div>
+                <div class="p-4 space-y-3">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="text-slate-500">Active Location</span>
+                        <span class="font-medium text-slate-800">@(data.LocationName ?? "All Locations")</span>
+                    </div>
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="text-slate-500">Open Drawers</span>
+                        <span class="font-medium text-slate-800">@data.OpenDrawersCount of @data.TotalDrawersCount</span>
+                    </div>
+                    <AuthorizeView Policy="@AppPolicies.ManageDrawer">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="text-slate-500">Drawer Cash</span>
+                            <span class="font-medium tabular-nums text-slate-800">@Money(data.OfficeCash)</span>
+                        </div>
+                    </AuthorizeView>
+                    @if (data.BankBalance is not null)
+                    {
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="text-slate-500">Bank / Digital</span>
+                            <span class="font-medium tabular-nums text-slate-800">@Money(data.BankBalance.Value)</span>
+                        </div>
+                    }
+                    <AuthorizeView Policy="@AppPolicies.ManagePaymentClearing">
+                        @if (data.TotalAwaitingClearing > 0)
+                        {
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="text-slate-500">Card &amp; Wallet Clearing</span>
+                                <a href="/finance/clearing" class="font-medium tabular-nums text-indigo-700 hover:underline">@Money(data.TotalAwaitingClearing)</a>
+                            </div>
+                        }
+                        @if (OnlineDeliveryEnabled && (data.CodAwaitingClearing > 0 || data.PendingDeliveryCount > 0))
+                        {
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="text-slate-500">COD / Pending Delivery (@data.PendingDeliveryCount)</span>
+                                <a href="/finance/cod-clearing" class="font-medium tabular-nums text-amber-700 hover:underline">@Money(data.CodAwaitingClearing)</a>
+                            </div>
+                        }
+                    </AuthorizeView>
+                    <AuthorizeView Policy="@AppPolicies.ManageInventory">
+                        @if (data.SupplierDue is not null && data.SupplierDue.Value > 0)
+                        {
+                            <div class="flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs">
+                                <span class="text-slate-500">Supplier Dues</span>
+                                <a href="/suppliers" class="font-semibold tabular-nums text-red-600 hover:underline">@Money(data.SupplierDue.Value)</a>
+                            </div>
+                        }
+                    </AuthorizeView>
+
+                    <AuthorizeView Policy="@AppPolicies.ManageDrawer">
+                        <div class="pt-2">
+                            <a href="/cash-drawer" class="btn-secondary w-full text-xs py-2">
+                                <Icon Name="wallet" Class="size-3.5" />
+                                Manage Cash Drawers
+                            </a>
+                        </div>
+                    </AuthorizeView>
+                </div>
+            </section>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    public string? Tab { get; set; }
+
+    private DashboardData? Data;
+    private bool OnlineDeliveryEnabled;
+    private bool CanManageInventory;
+    private bool Failed;
+
+    private string ResolvedTab
+    {
+        get
+        {
+            var canManageInventory = HttpContext.User.IsInRole(AppRoles.Admin) || HttpContext.User.IsInRole(AppRoles.InventoryManager);
+            var canMakeSales = canManageInventory || HttpContext.User.IsInRole(AppRoles.SalesAssociate);
+            if (Tab == "deliveries" && canManageInventory) return "deliveries";
+            if (Tab == "alerts" || !canMakeSales) return "alerts";
+            return "sales";
+        }
+    }
+
+    private string Greeting
+    {
+        get
+        {
+            var localHour = UserTime.ToUserTime(DateTimeOffset.UtcNow).Hour;
+            if (localHour < 12) return "Good morning";
+            if (localHour < 17) return "Good afternoon";
+            return "Good evening";
+        }
+    }
+
+    private string DisplayName =>
+        HttpContext.User.Identity?.Name?.Split('@')[0]
+        ?? "there";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Data is not null) return;
+        try
+        {
+            OnlineDeliveryEnabled = (await AppSettings.GetAsync(HttpContext.RequestAborted)).OnlineDeliveryEnabled;
+            CanManageInventory = (await Authorization.AuthorizeAsync(HttpContext.User, AppPolicies.ManageInventory)).Succeeded;
+            Data = await Inventory.DashboardAsync(HttpContext.User, HttpContext.RequestAborted, includeForecast: false);
+        }
+        catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            Failed = true;
+            Logger.LogError(exception, "Dashboard failed.");
+        }
+    }
+
+    private string Money(decimal value) => $"{Configuration["CurrencyCode"] ?? "BDT"} {value:N2}";
+
+    private string TabUrl(string tab) => tab == "sales" ? "/" : $"/?tab={tab}";
+
+    private string TabChipClass(string tab) => ResolvedTab == tab ? "filter-chip active" : "filter-chip";
+
+    private string TabBadgeClass(string tab) => ResolvedTab == tab
+        ? "ml-1 rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-700"
+        : "ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600";
+}

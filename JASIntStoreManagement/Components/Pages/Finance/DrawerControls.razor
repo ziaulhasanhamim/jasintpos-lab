@@ -1,0 +1,205 @@
+@using System.Globalization
+
+@if (View == "locations")
+{
+    <section class="panel mb-6 p-6">
+        <form method="post" @formname="cash-location" @onsubmit="SelectLocationAsync" data-enhance data-submit-indication="true">
+            <AntiforgeryToken />
+            <label for="cash-location" class="field-label">Cash location for purchases, supplier payments, expenses, payroll and bank transfers</label>
+            <div class="flex flex-wrap items-end gap-3">
+                <select id="cash-location" name="Location.LocationId" class="field max-w-md" required>
+                    <option value="">Select selling location</option>
+                    @foreach (var location in Data.Locations)
+                    {
+                        <option value="@location.Id" selected="@(Data.SelectedLocationId == location.Id)">@location.Name</option>
+                    }
+                </select>
+                <button class="btn-primary" data-pending-text="Selecting…">Use cash location</button>
+            </div>
+            <p class="mt-3 text-xs text-slate-500">Cash sales always use the sale's location. Cash payments for warehouse purchases use the selected paying location. Digital payments use the bank balance.</p>
+        </form>
+    </section>
+    <section class="panel mb-6 table-scroll">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Selling location</th>
+                    <th>Status</th>
+                    <th>Last counted</th>
+                    <th class="text-right">Cash held</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var location in Data.Locations)
+                {
+                    <tr>
+                        <td>@location.Name</td>
+                        <td>
+                            @if (location.LastCountedAt.HasValue && (DateTimeOffset.UtcNow - location.LastCountedAt.Value).TotalHours < 24)
+                            {
+                                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-emerald-100 text-emerald-800">Counted today</span>
+                            }
+                            else if (location.SessionId != null)
+                            {
+                                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-emerald-100 text-emerald-800">Active</span>
+                            }
+                            else
+                            {
+                                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-700">Continuous</span>
+                            }
+                        </td>
+                        <td>
+                            @if (location.LastCountedAt.HasValue)
+                            {
+                                var hours = (DateTimeOffset.UtcNow - location.LastCountedAt.Value).TotalHours;
+                                <span class="text-xs @(hours < 24 ? "text-emerald-700 font-medium" : hours < 48 ? "text-amber-700 font-medium" : "text-rose-700 font-semibold")">
+                                    @location.LastCountedAt.Value.ToBusinessTime(Configuration).ToString("dd MMM, HH:mm")
+                                    @(location.LastCountedBy is not null ? $"({location.LastCountedBy})" : "")
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="text-xs text-slate-400">Never</span>
+                            }
+                        </td>
+                        <td class="text-right">@Money(location.Balance)</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr>
+                    <th colspan="3">Total cash held</th>
+                    <td class="text-right">@Money(Data.Locations.Sum(location => location.Balance))</td>
+                </tr>
+            </tfoot>
+        </table>
+    </section>
+
+}
+@if (Data.CanManageCashTransfers || Data.Admin)
+{
+    @if (View == "transfer")
+    {
+        @if (Saved == "transfer")
+        {
+            <div class="mb-4 rounded-xl border border-emerald-200 bg-emerald-50/90 p-4 text-sm font-medium text-emerald-800 flex items-center justify-between" role="status">
+                <div class="flex items-center gap-2">
+                    <svg class="size-5 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                    </svg>
+                    <span>Transferred @Money(SavedAmt ?? 0) from <strong>@SavedSrc</strong> to <strong>@SavedDst</strong> successfully. Ready for next entry.</span>
+                </div>
+                <a href="/cash-drawer?view=transfer" class="text-emerald-700 hover:text-emerald-900 text-xs font-semibold">Dismiss</a>
+            </div>
+        }
+        <section class="panel mb-6 p-6">
+            <h2 class="mb-4 font-semibold">Transfer cash between locations</h2>
+            <form method="post" @formname="cash-transfer" @onsubmit="TransferAsync" data-enhance data-submit-indication="true">
+                <AntiforgeryToken />
+                <input type="hidden" name="Transfer.RequestId" value="@Transfer.RequestId" />
+                <div class="grid gap-4 sm:grid-cols-3">
+                    <div>
+                        <label for="cash-source" class="field-label">From</label>
+                        <select id="cash-source" name="Transfer.SourceLocationId" class="field" required>
+                            <option value="">Source location</option>
+                            @foreach (var location in Data.Locations)
+                            {
+                                <option value="@location.Id" selected="@(Data.SelectedLocationId == location.Id)">@location.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label for="cash-destination" class="field-label">To</label>
+                        <select id="cash-destination" name="Transfer.DestinationLocationId" class="field" required>
+                            <option value="">Destination location</option>
+                            @foreach (var location in Data.Locations)
+                            {
+                                <option value="@location.Id">@location.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div>
+                        <label for="transfer-cash-amount" class="field-label">Amount</label>
+                        <input id="transfer-cash-amount" name="Transfer.Amount" class="field" inputmode="decimal" value="@(Transfer?.Amount > 0 ? Transfer.Amount.ToString("0.##", CultureInfo.InvariantCulture) : "")" placeholder="0.00" required />
+                    </div>
+                </div>
+                <label for="cash-transfer-note" class="field-label mt-4">Reference / reason</label>
+                <input id="cash-transfer-note" name="Transfer.Notes" class="field" maxlength="2000" placeholder="e.g. Cash transfer to main branch" value="@Transfer?.Notes" required />
+                <p class="mt-3 text-xs text-slate-500">The transfer records matching cash-out and cash-in entries on the location continuous drawers, with no change to total business funds or profit.</p>
+                <button class="btn-secondary mt-4" data-pending-text="Transferring…">Transfer cash</button>
+            </form>
+        </section>
+    }
+}
+@if (Data.Admin)
+{
+    @if (View == "locations" && Data.Unassigned.Count > 0)
+    {
+        <section class="panel mb-6 p-6">
+            <h2 class="mb-4 font-semibold">Assign legacy drawers to their locations</h2>
+            @foreach (var drawer in Data.Unassigned.Where(drawer => drawer.SessionId != null))
+            {
+                <a href="@($"/cash-drawer?sessionId={drawer.SessionId}&view=drawer")" class="btn-secondary mb-4">Count legacy drawer #@drawer.Id</a>
+            }
+            <form method="post" @formname="cash-assign" @onsubmit="AssignAsync" data-enhance data-submit-indication="true">
+                <AntiforgeryToken />
+                <label for="legacy-drawer" class="field-label">Existing drawer</label>
+                <select id="legacy-drawer" name="Assignment.DrawerId" class="field" required>
+                    @foreach (var drawer in Data.Unassigned)
+                    {
+                        <option value="@drawer.Id">Drawer #@drawer.Id · @Money(drawer.Balance)</option>
+                    }
+                </select>
+                <label for="legacy-location" class="field-label mt-4">Actual selling location</label>
+                <select id="legacy-location" name="Assignment.LocationId" class="field" required>
+                    @foreach (var location in Data.Locations)
+                    {
+                        <option value="@location.Id">@location.Name</option>
+                    }
+                </select>
+                <p class="mt-3 text-xs text-slate-500">Old cashier drawers had no reliable location. Assign to an unused location, or count and close the legacy drawer and move all its cash into an existing open location. Both transfer entries and the old history are retained.</p>
+                <button class="btn-secondary mt-4" data-pending-text="Assigning…">Assign / consolidate cash</button>
+            </form>
+        </section>
+    }
+}
+
+@code {
+    [Parameter]
+    public string View { get; set; } = "locations";
+
+    [Parameter, EditorRequired]
+    public CashDrawerPage Data { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public CashLocationInput Location { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public CashTransferInput Transfer { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public AssignCashDrawerInput Assignment { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback SelectLocationAsync { get; set; }
+
+    [Parameter]
+    public EventCallback TransferAsync { get; set; }
+
+    [Parameter]
+    public EventCallback AssignAsync { get; set; }
+
+    [Parameter]
+    public string? Saved { get; set; }
+
+    [Parameter]
+    public decimal? SavedAmt { get; set; }
+
+    [Parameter]
+    public string? SavedSrc { get; set; }
+
+    [Parameter]
+    public string? SavedDst { get; set; }
+
+    private string Money(decimal amount) => $"{Configuration["CurrencyCode"] ?? "BDT"} {amount:N2}";
+}

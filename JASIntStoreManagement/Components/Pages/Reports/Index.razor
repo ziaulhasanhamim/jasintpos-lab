@@ -1,0 +1,87 @@
+@page "/reports"
+@attribute [Authorize(Policy = AppPolicies.MakeSales)]
+@inject AppSettingsService AppSettings
+
+<PageTitle>Reports · @(Configuration["StoreName"] ?? "JAS International")</PageTitle>
+<div class="page-heading">
+    <div>
+        <p class="eyebrow">Business intelligence</p>
+        <h1>Reports</h1>
+    </div>
+</div>
+
+<section class="mb-8">
+    <div class="mb-4 flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-slate-500 uppercase tracking-wider">Visual Analytics & Intelligence</h2>
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100">
+            <span class="size-1.5 rounded-full bg-indigo-600 animate-pulse"></span>
+            Interactive Charts
+        </span>
+    </div>
+    <div class="grid gap-4 md:grid-cols-2">
+        <AuthorizeView Policy="@AppPolicies.MakeSales">
+            <HubCard Href="/reports/customers" Title="Customer analytics &amp; segments" Hint="VIP, loyal and at-risk buyers, repeat rate, lifetime spend and walk-in share" IconName="users" Theme="emerald" />
+            <HubCard Href="/reports/categories" Title="Category sales performance" Hint="Department revenue share donut, margin comparison and top products" IconName="box" Theme="purple" />
+            <HubCard Href="/reports/suppliers-sales" Title="Supplier sales performance" Hint="Top grossing vendors, profitability margins and tied-up stock values" IconName="users" Theme="blue" />
+            <HubCard Href="/reports/margin-matrix" Title="Profit margin matrix" Hint="Product portfolio quadrants: Stars, Cash Cows, Opportunities, and Laggards" IconName="dashboard" Theme="teal" />
+        </AuthorizeView>
+        <AuthorizeView Policy="@AppPolicies.ManageInventory">
+            <HubCard Href="/reports/stock-intelligence" Title="AI Stock Intelligence & Reordering" Hint="Review recent demand, stockouts, supplier receipts and reorder suggestions" IconName="dashboard" Theme="indigo" />
+            <HubCard Href="/reports/inventory-velocity" Title="Dead stock & inventory velocity" Hint="Identify stagnant tied-up capital (30/60/90+ days) and high turnover movers" IconName="trash" Theme="rose" />
+        </AuthorizeView>
+    </div>
+</section>
+
+<section class="mb-8">
+    <h2 class="mb-4 text-sm font-semibold text-slate-500">Trading & inventory</h2>
+    <div class="grid gap-4 md:grid-cols-2">
+        <AuthorizeView Policy="@AppPolicies.MakeSales">
+            <HubCard Href="/reports/sales" Title="Sales" Hint="Bills, item breakdowns, receipts and gross profit" IconName="wallet" Theme="emerald" />
+            <HubCard Href="/reports/servicing" Title="Mobile servicing" Hint="Daily technician totals, collections, parts cost, payouts and shop profit" IconName="service" Theme="cyan" />
+        </AuthorizeView>
+        <AuthorizeView Policy="@AppPolicies.ManageInventory">
+            <HubCard Href="/reports/items" Title="Item sales & returns" Hint="Net quantities, saved costs, discounts and item profit" IconName="box" Theme="indigo" />
+            <HubCard Href="/reports/receiving" Title="Receiving & transfers" Hint="Purchases, supplier returns and movement by location" IconName="receive" Theme="amber" />
+            <HubCard Href="/reports/inventory" Title="Inventory valuation" Hint="Current stock value and supplier comparisons" IconName="box" Theme="cyan" />
+            <HubCard Href="/reports/stock-loss" Title="Stock loss & waste" Hint="Damaged goods, expired products, promotional samples and shortages" IconName="trash" Theme="rose" />
+        </AuthorizeView>
+    </div>
+</section>
+<AuthorizeView Policy="@AppPolicies.ViewFinancialReports">
+    <section>
+        <h2 class="mb-4 text-sm font-semibold text-slate-500">Finance & reconciliation</h2>
+        <div class="grid gap-4 md:grid-cols-2">
+            <HubCard Href="/reports/statements/cash" Title="Cash drawer statements" Hint="Daily opening, every movement and running balances by location" IconName="wallet" Theme="blue" />
+            <HubCard Href="/reports/statements/bank" Title="Bank & digital statements" Hint="Receipts, payouts and balances for any date range or year" IconName="history" Theme="purple" />
+            <HubCard Href="/reports/expenses" Title="Expense analysis & comparison" Hint="Monitor spending across store locations, category distribution and card processing fees" IconName="wallet" Theme="rose" />
+            <AuthorizeView Policy="@AppPolicies.ManagePaymentClearing" Context="clearingReportAuth">
+                <HubCard Href="/finance/clearing" Title="Card &amp; wallet clearing" Hint="Awaiting card/wallet settlements, payouts &amp; processing fee analytics" IconName="wallet" Theme="indigo" />
+                @if (OnlineDeliveryEnabled)
+                {
+                    <HubCard Href="/finance/cod-clearing" Title="COD &amp; delivery clearing" Hint="Pending deliveries, COD payouts, return fines &amp; delivery margin" IconName="wallet" Theme="amber" />
+                }
+            </AuthorizeView>
+            <HubCard Href="/reports/sales-timing" Title="Sales timing" Hint="Compare sales and returns by weekday and hour" IconName="history" Theme="blue" />
+            <HubCard Href="/reports/outstanding-accounts" Title="Outstanding accounts" Hint="Prioritize customer collections and supplier payments" IconName="users" Theme="amber" />
+            <HubCard Href="/reports/profit-loss" Title="Profit & loss" Hint="Revenue, COGS, expenses and payroll" IconName="dashboard" Theme="emerald" />
+            <HubCard Href="/reports/profit-loss?period=year" Title="Year profit & loss" Hint="Annual revenue and expenses, excluding owner funding" IconName="dashboard" Theme="teal" />
+            <HubCard Href="/finance/day" Title="Day finance" Hint="Payments, expected cash and location reconciliation" IconName="wallet" Theme="indigo" />
+            <HubCard Href="/finance/month" Title="Monthly business summary" Hint="Daily results, category spending, payroll and asset growth" IconName="history" Theme="amber" />
+            <AuthorizeView Policy="@AppPolicies.ManageUsers" Context="auditReportAuth">
+                <HubCard Href="/administration/audit" Title="Audit history" Hint="Corrections, counts, closings and reopenings" IconName="history" Theme="blue" />
+            </AuthorizeView>
+        </div>
+    </section>
+</AuthorizeView>
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private bool OnlineDeliveryEnabled;
+
+    protected override async Task OnInitializedAsync()
+    {
+        OnlineDeliveryEnabled = (await AppSettings.GetAsync(HttpContext.RequestAborted)).OnlineDeliveryEnabled;
+    }
+}

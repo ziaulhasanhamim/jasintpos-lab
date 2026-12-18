@@ -1,0 +1,36 @@
+services:
+  - type: web
+    name: jasintpos-lab
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    autoDeployTrigger: commit
+    healthCheckPath: /health
+    envVars:
+      - key: DB_URL
+        sync: false
+      - key: AUTO_MIGRATE
+        value: "true"
+      - key: ASPNETCORE_ENVIRONMENT
+        value: "Production"
+      - key: DevelopmentSeed__Enabled
+        value: "false"
+      - key: AdminUser__Username
+        value: "superuser"
+      - key: AdminUser__Password
+        sync: false
+      - key: BusinessTimeZone
+        value: "Asia/Dhaka"
+      - key: CurrencyCode
+        value: "BDT"
+      - key: StoreName
+        value: "JAS International"
+      - key: Store__Address
+        value: "Khulna Shopping Complex, Shop 40/41, 3rd Floor"
+      - key: Store__Phone
+        value: "01711465078"
+      - key: Store__Email
+        value: "info@jasinternational.com.bd"
+      - key: Store__Website
+        value: "www.jasinternational.com.bd"
