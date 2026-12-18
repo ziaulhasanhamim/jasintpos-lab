@@ -8,38 +8,65 @@ on:
 
 jobs:
   validate:
-    name: Verify CI for tagged commit
+    name: Verify CI and MAUI builds for tagged commit
     runs-on: ubuntu-latest
+    outputs:
+      maui_run_id: ${{ steps.wait-builds.outputs.maui_run_id }}
     permissions:
       actions: read
       contents: read
     steps:
-      - name: Require successful full CI for this exact commit
+      - name: Require successful CI and MAUI builds for this exact commit
+        id: wait-builds
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TARGET_SHA: ${{ github.sha }}
         run: |
-          echo "Waiting for CI on main to complete for commit $TARGET_SHA..."
-          for i in {1..90}; do
-            status=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$TARGET_SHA&event=push&branch=main" --jq '.workflow_runs[0].status // "unknown"')
-            conclusion=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$TARGET_SHA&event=push&branch=main" --jq '.workflow_runs[0].conclusion // "unknown"')
-
-            if [ "$status" = "completed" ]; then
-              if [ "$conclusion" = "success" ]; then
-                echo "CI passed on main for commit $TARGET_SHA."
-                exit 0
-              else
-                echo "CI finished with conclusion '$conclusion' (expected 'success')."
+          echo "Waiting for CI and MAUI Native Builds for commit $TARGET_SHA..."
+          ci_ok=false
+          maui_run_id=""
+          for i in {1..150}; do
+            if [ "$ci_ok" != "true" ]; then
+              ci_conclusion=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$TARGET_SHA&per_page=10" \
+                --jq '[.workflow_runs[] | select(.status == "completed")] | .[0].conclusion // "pending"')
+              if [ "$ci_conclusion" = "success" ]; then
+                echo "CI passed for commit $TARGET_SHA."
+                ci_ok=true
+              elif [ "$ci_conclusion" != "pending" ] && [ "$ci_conclusion" != "" ]; then
+                echo "CI finished with conclusion '$ci_conclusion' (expected 'success')."
                 exit 1
               fi
             fi
 
-            echo "CI status is '$status' (attempt $i/90). Waiting 10s..."
+            if [ -z "$maui_run_id" ]; then
+              maui_done=$(gh api "repos/$GH_REPO/actions/workflows/maui-build.yml/runs?head_sha=$TARGET_SHA&per_page=10" \
+                --jq '[.workflow_runs[] | select(.status == "completed" and .conclusion == "success")] | .[0].id // empty')
+              if [ -n "$maui_done" ]; then
+                echo "MAUI Native Builds passed (run $maui_done) for commit $TARGET_SHA."
+                maui_run_id="$maui_done"
+              else
+                maui_failed=$(gh api "repos/$GH_REPO/actions/workflows/maui-build.yml/runs?head_sha=$TARGET_SHA&per_page=10" \
+                  --jq '[.workflow_runs[] | select(.status == "completed" and .conclusion != "success")] | length')
+                maui_active=$(gh api "repos/$GH_REPO/actions/workflows/maui-build.yml/runs?head_sha=$TARGET_SHA&per_page=10" \
+                  --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+                if [ "$maui_failed" -gt 0 ] && [ "$maui_active" -eq 0 ]; then
+                  echo "MAUI Native Builds failed for commit $TARGET_SHA."
+                  exit 1
+                fi
+              fi
+            fi
+
+            if [ "$ci_ok" = "true" ] && [ -n "$maui_run_id" ]; then
+              echo "maui_run_id=$maui_run_id" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            echo "Waiting for CI ($ci_ok) and MAUI (${maui_run_id:-pending}) (attempt $i/150)..."
             sleep 10
           done
 
-          echo "Timed out waiting for CI on main to complete."
+          echo "Timed out waiting for CI and MAUI Native Builds."
           exit 1
 
   release:
@@ -47,11 +74,32 @@ jobs:
     name: Create GitHub Release
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Download MAUI build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MAUI_RUN_ID: ${{ needs.validate.outputs.maui_run_id }}
+        run: |
+          mkdir -p release-downloads release-assets
+          gh run download "$MAUI_RUN_ID" --repo "$GH_REPO" -D release-downloads
+
+          TAG="${GITHUB_REF_NAME}"
+          APK_FILE=$(find release-downloads/jaspos-android-arm64 -name "*.apk" | head -n 1)
+          cp "$APK_FILE" "release-assets/jaspos-${TAG}-android-arm64.apk"
+
+          (cd release-downloads/jaspos-windows-x64 && zip -rq "../../release-assets/jaspos-${TAG}-windows-x64.zip" .)
+
+          cp release-downloads/jaspos-apple-builds/jaspos-maccatalyst.app.zip "release-assets/jaspos-${TAG}-maccatalyst.app.zip"
+          cp release-downloads/jaspos-apple-builds/jaspos-ios-simulator-unsigned.app.zip "release-assets/jaspos-${TAG}-ios-simulator-unsigned.app.zip"
+
+          ls -lh release-assets/
 
       - name: Ensure release notes file exists
         run: |
@@ -63,7 +111,9 @@ jobs:
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: "JASInt POS ${{ github.ref_name }}"
           body_path: docs/release-notes/${{ github.ref_name }}.md
+          files: release-assets/*
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-preview') || contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-alpha') }}
         env:

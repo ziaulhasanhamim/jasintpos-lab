@@ -9,6 +9,7 @@ on:
       - '.github/workflows/maui-build.yml'
     tags:
       - 'v*.*.*'
+      - 'v*.*.*-*'
 
 permissions:
   contents: read
@@ -41,7 +42,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: jaspos-android-arm64
-          path: artifacts/android/*.apk
+          path: artifacts/android/*-Signed.apk
 
   build-windows:
     name: Windows x64
@@ -105,9 +106,18 @@ jobs:
             -p:MtouchLink=SdkOnly \
             -p:Registrar=dynamic \
             -p:PosServerUrl="https://jasintpos-lab.onrender.com"
+      - name: Package Apple app archives
+        run: |
+          mkdir -p artifacts/apple
+          MACCAT_APP=$(find JASIntStoreManagement.Maui/bin/Release/net11.0-maccatalyst -maxdepth 4 -name "*.app" | head -n 1)
+          IOS_APP=$(find JASIntStoreManagement.Maui/bin/Release/net11.0-ios -maxdepth 4 -name "*.app" | head -n 1)
+          if [ -z "$MACCAT_APP" ] || [ -z "$IOS_APP" ]; then
+            echo "Missing expected .app bundle (MACCAT_APP='$MACCAT_APP', IOS_APP='$IOS_APP')"
+            exit 1
+          fi
+          ditto -c -k --sequesterRsrc --keepParent "$MACCAT_APP" artifacts/apple/jaspos-maccatalyst.app.zip
+          ditto -c -k --sequesterRsrc --keepParent "$IOS_APP" artifacts/apple/jaspos-ios-simulator-unsigned.app.zip
       - uses: actions/upload-artifact@v4
         with:
           name: jaspos-apple-builds
-          path: |
-            JASIntStoreManagement.Maui/bin/Release/net11.0-maccatalyst/**/*.app
-            JASIntStoreManagement.Maui/bin/Release/net11.0-ios/**/*.app
+          path: artifacts/apple/*.zip
