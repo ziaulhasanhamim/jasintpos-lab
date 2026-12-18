@@ -21,9 +21,9 @@ public static class MauiProgram
             unhandledExceptionAction: e =>
             {
                 System.Diagnostics.Debug.WriteLine(e.ExceptionObject);
-            })
+            });
 #if DEBUG
-            .UseMauiReactorHotReload();
+        builder.UseMauiReactorHotReload();
 #endif
 
         builder.Services.AddSingleton<PosApiClient>();
