@@ -121,7 +121,6 @@ public sealed class LoginPage(Action<AuthUserResponse> onSignedIn) : HookCompone
                 .Padding(28)
                 .MaximumWidthRequest(440)
                 .HCenter()
-                .AnimateEnter(12, 200)
             )
             .VCenter()
             .Padding(20, 32)

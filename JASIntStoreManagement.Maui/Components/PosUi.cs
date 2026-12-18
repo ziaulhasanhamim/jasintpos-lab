@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using JASIntStoreManagement.Maui.Helpers;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using MauiReactor.Shapes;
@@ -6,6 +7,10 @@ namespace JASIntStoreManagement.Maui.Components;
 
 public static class PosUi
 {
+    private static readonly ConditionalWeakTable<MauiControls.VisualElement, object> s_animatedOnce = new();
+    private static readonly ConditionalWeakTable<MauiControls.VisualElement, string> s_contextMenuKey = new();
+    private static readonly object s_marker = new();
+
     public static MauiReactor.Border Card(
         VisualNode child,
         Thickness? padding = null,
@@ -22,7 +27,7 @@ public static class PosUi
     public static T AnimateEnter<T>(this T node, double slideY = 8, uint durationMs = 170) where T : MauiReactor.IVisualElement =>
         (T)node.OnLoaded((sender, args) =>
         {
-            if (sender is MauiControls.VisualElement ve)
+            if (sender is MauiControls.VisualElement ve && s_animatedOnce.TryAdd(ve, s_marker))
             {
                 ve.Opacity = 0;
                 ve.TranslationY = slideY;
@@ -35,9 +40,16 @@ public static class PosUi
     public static T WithContextMenu<T>(this T node, params PosContextAction[] actions) where T : MauiReactor.IVisualElement
     {
         if (actions.Length == 0) return node;
+        var sig = string.Join("|", actions.Select(a => $"{a.Label}:{a.Enabled}:{a.IsSeparator}"));
         return (T)node.OnLoaded((sender, _) =>
         {
             if (sender is not MauiControls.VisualElement ve) return;
+            if (s_contextMenuKey.TryGetValue(ve, out var existing) && string.Equals(existing, sig, StringComparison.Ordinal))
+            {
+                return;
+            }
+            s_contextMenuKey.Remove(ve);
+            s_contextMenuKey.Add(ve, sig);
             var flyout = new MauiControls.MenuFlyout();
             foreach (var action in actions)
             {
@@ -126,17 +138,13 @@ public static class PosUi
                 .TextColor(PosColors.TextSecondary),
 
             new MauiReactor.Border(
-                new MauiReactor.Entry()
-                    .Text(value)
-                    .Placeholder(placeholder ?? "")
-                    .IsPassword(isPassword)
-                    .Keyboard(keyboard ?? Keyboard.Default)
-                    .OnTextChanged(onTextChanged)
-                    .OnCompleted(onCompleted ?? (() => { }))
-                    .TextColor(PosColors.TextPrimary)
-                    .PlaceholderColor(PosColors.TextMuted)
-                    .BackgroundColor(Colors.Transparent)
-                    .FontSize(14)
+                StableEntry(
+                    value,
+                    onTextChanged,
+                    placeholder,
+                    isPassword,
+                    keyboard ?? Keyboard.Default,
+                    onCompleted)
             )
             .StrokeShape(new RoundRectangle().CornerRadius(10))
             .Stroke(PosColors.BorderStrong)
@@ -145,6 +153,29 @@ public static class PosUi
             .Padding(12, 2)
         }
         .Spacing(6);
+
+    public static VisualNode StableEntry(
+        string value,
+        Action<string> onTextChanged,
+        string? placeholder = null,
+        bool isPassword = false,
+        Keyboard? keyboard = null,
+        Action? onCompleted = null,
+        Action? onFocused = null,
+        double fontSize = 14,
+        FontAttributes fontAttributes = FontAttributes.None,
+        TextAlignment horizontalTextAlignment = TextAlignment.Start) =>
+        new BufferedEntry(
+            value,
+            onTextChanged,
+            placeholder,
+            isPassword,
+            keyboard ?? Keyboard.Default,
+            onCompleted,
+            onFocused,
+            fontSize,
+            fontAttributes,
+            horizontalTextAlignment);
 
     public static MauiReactor.Border SearchInput(
         string value,
@@ -161,27 +192,22 @@ public static class PosUi
                     .GridColumn(0)
                     .Margin(0, 0, 8, 0),
 
-                new MauiReactor.Entry()
-                    .Text(value)
-                    .Placeholder(placeholder)
-                    .OnTextChanged(onTextChanged)
-                    .OnCompleted(onCompleted ?? (() => { }))
-                    .TextColor(PosColors.TextPrimary)
-                    .PlaceholderColor(PosColors.TextMuted)
-                    .BackgroundColor(Colors.Transparent)
-                    .FontSize(14)
+                StableEntry(
+                    value,
+                    onTextChanged,
+                    placeholder,
+                    onCompleted: onCompleted)
                     .GridColumn(1),
 
-                string.IsNullOrEmpty(value)
-                    ? new MauiReactor.Label("")
-                        .GridColumn(2)
-                    : new MauiReactor.Label("✕")
-                        .FontSize(13)
-                        .TextColor(PosColors.TextMuted)
-                        .Padding(8, 4)
-                        .VCenter()
-                        .OnClickableTap(() => onTextChanged(""))
-                        .GridColumn(2)
+                new MauiReactor.Label("✕")
+                    .FontSize(13)
+                    .TextColor(PosColors.TextMuted)
+                    .Padding(8, 4)
+                    .VCenter()
+                    .Opacity(string.IsNullOrEmpty(value) ? 0 : 1)
+                    .InputTransparent(string.IsNullOrEmpty(value))
+                    .OnClickableTap(() => onTextChanged(""))
+                    .GridColumn(2)
             }
             .Rows("Auto")
             .Columns("Auto,*,Auto")
@@ -191,6 +217,77 @@ public static class PosUi
         .StrokeThickness(1)
         .BackgroundColor(PosColors.Surface)
         .Padding(12, 2);
+
+    private sealed class BufferedEntry(
+        string value,
+        Action<string> onTextChanged,
+        string? placeholder,
+        bool isPassword,
+        Keyboard keyboard,
+        Action? onCompleted,
+        Action? onFocused,
+        double fontSize,
+        FontAttributes fontAttributes,
+        TextAlignment horizontalTextAlignment) : HookComponent
+    {
+        private sealed class Holder
+        {
+            public MauiControls.Entry? Native;
+            public string? LastFromUser;
+            public string LastSynced = "";
+            public Action<string>? OnChanged;
+            public Action? OnCompleted;
+            public Action? OnFocused;
+        }
+
+        public override VisualNode Render()
+        {
+            var (holder, _) = UseState(new Holder());
+            holder.OnChanged = onTextChanged;
+            holder.OnCompleted = onCompleted;
+            holder.OnFocused = onFocused;
+
+            if (holder.Native is not null && !string.Equals(value, holder.LastSynced, StringComparison.Ordinal))
+            {
+                holder.LastSynced = value;
+                if (!holder.Native.IsFocused || !string.Equals(value, holder.LastFromUser, StringComparison.Ordinal))
+                {
+                    if (!string.Equals(holder.Native.Text ?? "", value, StringComparison.Ordinal))
+                    {
+                        holder.Native.Text = value;
+                    }
+                    holder.LastFromUser = null;
+                }
+            }
+
+            return new MauiReactor.Entry(entry =>
+            {
+                if (entry is null || ReferenceEquals(holder.Native, entry)) return;
+                holder.Native = entry;
+                holder.LastSynced = value;
+                entry.Text = value;
+                entry.TextChanged += (_, args) =>
+                {
+                    var next = args.NewTextValue ?? "";
+                    if (string.Equals(next, holder.LastFromUser, StringComparison.Ordinal)) return;
+                    holder.LastFromUser = next;
+                    holder.LastSynced = next;
+                    holder.OnChanged?.Invoke(next);
+                };
+                entry.Completed += (_, _) => holder.OnCompleted?.Invoke();
+                entry.Focused += (_, _) => holder.OnFocused?.Invoke();
+            })
+            .Placeholder(placeholder ?? "")
+            .IsPassword(isPassword)
+            .Keyboard(keyboard)
+            .TextColor(PosColors.TextPrimary)
+            .PlaceholderColor(PosColors.TextMuted)
+            .BackgroundColor(Colors.Transparent)
+            .FontSize(fontSize)
+            .FontAttributes(fontAttributes)
+            .HorizontalTextAlignment(horizontalTextAlignment);
+        }
+    }
 
     public static MauiReactor.Border Banner(string message, bool isError = true, Action? onDismiss = null) =>
         new MauiReactor.Border(

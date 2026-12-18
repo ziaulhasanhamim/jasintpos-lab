@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using JASIntStoreManagement.Maui.Components;
 using JASIntStoreManagement.Maui.Helpers;
 using JASIntStoreManagement.Maui.Models;
@@ -12,6 +13,8 @@ public sealed record NavItem(string Key, string Label, string Icon, string Group
 
 public sealed class AppRootPage : HookComponent
 {
+    private static readonly ConditionalWeakTable<MauiControls.ContentPage, string> s_menuSignatures = new();
+
     public override VisualNode Render()
     {
         var api = Services.GetRequiredService<PosApiClient>();
@@ -123,6 +126,13 @@ public sealed class AppRootPage : HookComponent
         Action onSignedOut)
     {
         if (isCompact) return;
+        var sig = $"{user?.Username}|{isCompact}|{sidebarCollapsed}|{PosColors.IsDark}|{user?.HasPolicy(PosPolicies.MakeSales)}";
+        if (s_menuSignatures.TryGetValue(cp, out var prevSig) && string.Equals(prevSig, sig, StringComparison.Ordinal))
+        {
+            return;
+        }
+        s_menuSignatures.Remove(cp);
+        s_menuSignatures.Add(cp, sig);
         cp.MenuBarItems.Clear();
 
         var fileMenu = new MauiControls.MenuBarItem { Text = "File" };

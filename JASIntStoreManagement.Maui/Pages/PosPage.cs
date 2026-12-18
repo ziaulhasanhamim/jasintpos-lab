@@ -776,16 +776,15 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
                 new MauiReactor.Grid
                 {
                     PosUi.ChipButton(PosFormat.PaymentMethodLabel(p.Method), isSel, () => onSelectPayIdx(idx), PosColors.Primary).GridColumn(0),
-                    new MauiReactor.Entry()
-                        .Text(p.AmountText)
-                        .Placeholder(idx == 0 ? total.ToString("0.00", CultureInfo.InvariantCulture) : "0.00")
-                        .Keyboard(Keyboard.Numeric)
-                        .OnFocused(() => onSelectPayIdx(idx))
-                        .OnTextChanged(v => onUpdatePayment(idx, p.Method, v))
-                        .TextColor(PosColors.TextPrimary)
-                        .FontSize(14)
-                        .FontAttributes(FontAttributes.Bold)
-                        .HorizontalTextAlignment(TextAlignment.End)
+                    PosUi.StableEntry(
+                        p.AmountText,
+                        v => onUpdatePayment(idx, p.Method, v),
+                        idx == 0 ? total.ToString("0.00", CultureInfo.InvariantCulture) : "0.00",
+                        keyboard: Keyboard.Numeric,
+                        onFocused: () => onSelectPayIdx(idx),
+                        fontSize: 14,
+                        fontAttributes: FontAttributes.Bold,
+                        horizontalTextAlignment: TextAlignment.End)
                         .GridColumn(1),
                     payments.Count > 1
                         ? new MauiReactor.Label("✕").FontSize(13).TextColor(PosColors.Danger).Padding(8, 4).VCenter()
