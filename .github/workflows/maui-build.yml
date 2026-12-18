@@ -115,6 +115,8 @@ jobs:
             echo "Missing expected .app bundle (MACCAT_APP='$MACCAT_APP', IOS_APP='$IOS_APP')"
             exit 1
           fi
+          find "$MACCAT_APP/Contents" -type f \( -name "*.dylib" -o -name "*.so" \) -exec codesign --force --sign - {} +
+          codesign --force --deep --sign - "$MACCAT_APP"
           ditto -c -k --sequesterRsrc --keepParent "$MACCAT_APP" artifacts/apple/jaspos-maccatalyst.app.zip
           ditto -c -k --sequesterRsrc --keepParent "$IOS_APP" artifacts/apple/jaspos-ios-simulator-unsigned.app.zip
       - uses: actions/upload-artifact@v4
