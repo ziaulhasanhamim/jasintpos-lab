@@ -92,6 +92,7 @@ jobs:
           dotnet build JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj \
             -f net11.0-maccatalyst -c Release \
             -p:TargetFrameworks=net11.0-maccatalyst \
+            -p:RuntimeIdentifier=maccatalyst-arm64 \
             -p:ValidateXcodeVersion=false \
             -p:Registrar=dynamic \
             -p:PosServerUrl="https://jasintpos-lab.onrender.com"
@@ -109,7 +110,7 @@ jobs:
       - name: Package Apple app archives
         run: |
           mkdir -p artifacts/apple
-          MACCAT_APP=$(find JASIntStoreManagement.Maui/bin/Release/net11.0-maccatalyst -maxdepth 4 -name "*.app" | head -n 1)
+          MACCAT_APP=$(find JASIntStoreManagement.Maui/bin/Release/net11.0-maccatalyst/maccatalyst-arm64 -maxdepth 3 -name "*.app" | head -n 1)
           IOS_APP=$(find JASIntStoreManagement.Maui/bin/Release/net11.0-ios -maxdepth 4 -name "*.app" | head -n 1)
           if [ -z "$MACCAT_APP" ] || [ -z "$IOS_APP" ]; then
             echo "Missing expected .app bundle (MACCAT_APP='$MACCAT_APP', IOS_APP='$IOS_APP')"
