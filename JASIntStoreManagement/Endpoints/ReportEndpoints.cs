@@ -13,6 +13,14 @@ public static class ReportEndpoints
         group.AddEndpointFilter<StoreRequestFilter>();
         group.MapGet("/sales", SalesAsync);
         group.MapGet("/profit", ProfitAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
+        group.MapGet("/receiving", ReceivingAsync).RequireAuthorization(AppPolicies.ManageInventory);
+        group.MapGet("/products", ProductsAsync).RequireAuthorization(AppPolicies.ManageInventory);
+        group.MapGet("/expenses", ExpensesAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
+        group.MapGet("/stock-loss", StockLossAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
+        group.MapGet("/analytics/categories", AnalyticsCategoriesAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
+        group.MapGet("/analytics/suppliers", AnalyticsSuppliersAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
+        group.MapGet("/analytics/velocity", AnalyticsVelocityAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
+        group.MapGet("/analytics/timeline", AnalyticsTimelineAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
         group.MapGet("/export/{kind}", ExportAsync);
         return group;
     }
@@ -56,6 +64,68 @@ public static class ReportEndpoints
         FinanceService finance)
     {
         return finance.ProfitAsync(context.User, period, start, end, groupBy, context.RequestAborted);
+    }
+
+    public static Task<ReceivingActivityReport> ReceivingAsync(
+        string? period, DateOnly? start, DateOnly? end, int? locationId, int? supplierId, int? categoryId,
+        string? search, string? sort, int? page, int? pageSize,
+        HttpContext context, ReceivingReportService receiving) =>
+        receiving.ReadAsync(context.User, period, start, end, locationId, Math.Max(1, page ?? 1),
+            context.RequestAborted, search, sort, Math.Clamp(pageSize ?? 30, 1, 100), supplierId, categoryId);
+
+    public static Task<ProductSalesReport> ProductsAsync(
+        string? period, DateOnly? start, DateOnly? end, int? locationId, int? supplierId, int? categoryId,
+        string? search, string? sort, int? page, int? pageSize,
+        HttpContext context, ReportService reports) =>
+        reports.ProductsAsync(context.User, period, start, end, Math.Max(1, page ?? 1),
+            context.RequestAborted, search, sort, locationId, Math.Clamp(pageSize ?? 30, 1, 100), supplierId, categoryId);
+
+    public static Task<ExpenseReportDto> ExpensesAsync(
+        string? period, DateOnly? start, DateOnly? end, int? locationId, int? categoryId, string? search,
+        HttpContext context, ExpenseReportService expenses) =>
+        expenses.GetExpenseReportAsync(context.User, period, start, end, locationId, categoryId, search, context.RequestAborted);
+
+    public static Task<StockLossReportPage> StockLossAsync(
+        string? period, DateOnly? start, DateOnly? end, int? locationId, int? supplierId, int? categoryId,
+        string? search, int? page, int? pageSize,
+        HttpContext context, ReportService reports) =>
+        reports.StockLossReportAsync(context.User, period, start, end, locationId, search,
+            Math.Max(1, page ?? 1), Math.Clamp(pageSize ?? 50, 1, 100), context.RequestAborted, supplierId, categoryId);
+
+    public static Task<CategoryPerformanceReportData> AnalyticsCategoriesAsync(
+        DateOnly? start, DateOnly? end, int? locationId, int? supplierId, string? search,
+        HttpContext context, AnalyticsService analytics, IConfiguration configuration)
+    {
+        var (s, e) = ResolveAnalyticsDates(start, end, configuration);
+        return analytics.GetCategoryPerformanceAsync(context.User, s, e, locationId, context.RequestAborted, supplierId, search);
+    }
+
+    public static Task<SupplierSalesPerformanceReportData> AnalyticsSuppliersAsync(
+        DateOnly? start, DateOnly? end, int? locationId, int? categoryId, string? search,
+        HttpContext context, AnalyticsService analytics, IConfiguration configuration)
+    {
+        var (s, e) = ResolveAnalyticsDates(start, end, configuration);
+        return analytics.GetSupplierSalesPerformanceAsync(context.User, s, e, locationId, context.RequestAborted, categoryId, search);
+    }
+
+    public static Task<InventoryVelocityReportData> AnalyticsVelocityAsync(
+        int? daysThreshold, int? locationId, int? categoryId, int? supplierId, string? search,
+        HttpContext context, AnalyticsService analytics) =>
+        analytics.GetInventoryVelocityAsync(context.User, Math.Clamp(daysThreshold ?? 60, 7, 365),
+            locationId, categoryId, context.RequestAborted, supplierId, search);
+
+    public static Task<SalesTimelineReportData> AnalyticsTimelineAsync(
+        DateOnly? start, DateOnly? end, int? locationId,
+        HttpContext context, AnalyticsService analytics, IConfiguration configuration)
+    {
+        var (s, e) = ResolveAnalyticsDates(start, end, configuration);
+        return analytics.GetSalesTimelineAsync(context.User, s, e, locationId, context.RequestAborted);
+    }
+
+    private static (DateOnly Start, DateOnly End) ResolveAnalyticsDates(DateOnly? start, DateOnly? end, IConfiguration configuration)
+    {
+        var today = AccountingCalendar.Today(configuration);
+        return (start ?? today.AddDays(-29), end ?? today);
     }
 
     public static async Task<IResult> ExportAsync(string kind, string? period, DateOnly? start, DateOnly? end,

@@ -11,6 +11,9 @@ public static class ItemEndpoints
         group.MapPost("/categories", SaveCategoryAsync);
         group.MapGet("/attributes", AttributesAsync);
         group.MapPost("/attributes", SaveAttributeAsync);
+        group.MapPost("/bulk-edit", BulkEditAsync);
+        group.MapGet("/intelligence", IntelligenceAsync);
+        group.MapGet("/valuation", ValuationAsync);
 
         return group;
     }
@@ -57,4 +60,38 @@ public static class ItemEndpoints
 
     public static Task<int> SaveAttributeAsync(ProductAttributeDefinitionInput input, HttpContext context, InventoryService inventory) =>
         inventory.SaveAttributeDefinitionAsync(context.User, input, context.RequestAborted);
+
+    public static async Task<IResult> BulkEditAsync(BulkEditInput input, HttpContext context, InventoryService inventory)
+    {
+        var updated = await inventory.BulkUpdateProductsAsync(context.User, input, context.RequestAborted);
+        return Results.Ok(new { updated });
+    }
+
+    public static Task<StockIntelligenceReportData> IntelligenceAsync(
+        int? locationId,
+        bool? forceRefresh,
+        HttpContext context,
+        StockIntelligenceService intelligence) =>
+        intelligence.GetStockIntelligenceAsync(context.User, locationId, forceRefresh ?? false, context.RequestAborted);
+
+    public static Task<InventoryValueReport> ValuationAsync(
+        int? supplierId,
+        int? locationId,
+        int? categoryId,
+        string? search,
+        string? sort,
+        int? page,
+        int? pageSize,
+        HttpContext context,
+        InventoryValuation valuation) =>
+        valuation.ReadAsync(
+            context.User,
+            supplierId,
+            locationId,
+            search,
+            Math.Max(1, page ?? 1),
+            context.RequestAborted,
+            sort,
+            Math.Clamp(pageSize ?? 30, 1, 100),
+            categoryId);
 }

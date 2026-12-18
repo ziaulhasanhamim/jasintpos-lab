@@ -19,8 +19,13 @@ public static class AuthEndpoints
         group.MapPost("/login", LoginAsync).AllowAnonymous();
         group.MapPost("/logout", LogoutAsync).RequireAuthorization();
         group.MapGet("/me", MeAsync).RequireAuthorization();
+        group.MapPost("/change-password", ChangePasswordAsync).RequireAuthorization();
+        group.MapGet("/working-date", GetWorkingDateAsync).RequireAuthorization();
+        group.MapPost("/working-date", SetWorkingDateAsync).RequireAuthorization();
         return group;
     }
+
+    public sealed record WorkingDateRequest(DateOnly Date, decimal? OpeningCash = null);
 
     public static AntiforgeryResponse GetAntiforgeryToken(HttpContext context, IAntiforgery antiforgery)
     {
@@ -94,6 +99,36 @@ public static class AuthEndpoints
 
         var payload = await BuildUserResponseAsync(user, userManager, db, appSettings, ct);
         return Results.Ok(payload);
+    }
+
+    public static async Task<IResult> ChangePasswordAsync(
+        ChangePasswordInput input,
+        HttpContext context,
+        UserAdministration userAdmin)
+    {
+        var result = await userAdmin.ChangeOwnPasswordAsync(
+            context.User,
+            input.CurrentPassword,
+            input.NewPassword,
+            input.ConfirmPassword);
+        if (!result.Succeeded)
+        {
+            var message = string.Join(" ", result.Errors.Select(e => e.Description));
+            return Results.BadRequest(new InventoryApiError(string.IsNullOrWhiteSpace(message) ? "Unable to change password." : message));
+        }
+        return Results.NoContent();
+    }
+
+    public static async Task<IResult> GetWorkingDateAsync(HttpContext context, ClosingService closings)
+    {
+        var date = await closings.SelectedAsync(context.User, context.RequestAborted);
+        return Results.Ok(new { date });
+    }
+
+    public static async Task<IResult> SetWorkingDateAsync(WorkingDateRequest input, HttpContext context, ClosingService closings)
+    {
+        await closings.SelectAsync(context.User, input.Date, context.RequestAborted, input.OpeningCash);
+        return Results.Ok(new { date = input.Date });
     }
 
     private static async Task<AuthUserResponse> BuildUserResponseAsync(

@@ -14,6 +14,19 @@ public static class FinanceEndpoints
         group.MapGet("/summary.xlsx", ExportClosingExcelAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
         group.MapGet("/closing.xlsx", ExportClosingExcelAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
         group.MapGet("/cash-drawer/expected-at", GetHistoricalExpectedCashAsync).RequireAuthorization(AppPolicies.ManageDrawer);
+
+        group.MapGet("/summary", SummaryAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
+        group.MapGet("/month-range", MonthRangeAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
+        group.MapGet("/bank", BankAsync).RequireAuthorization(AppPolicies.ManageDebtAndBanking);
+        group.MapPost("/bank", SaveBankAsync).RequireAuthorization(AppPolicies.ManageDebtAndBanking);
+        group.MapGet("/debts", DebtsAsync).RequireAuthorization(AppPolicies.ManageDebtAndBanking);
+        group.MapPost("/debts/lenders", AddLenderAsync).RequireAuthorization(AppPolicies.ManageDebtAndBanking);
+        group.MapPost("/debts/post", PostDebtAsync).RequireAuthorization(AppPolicies.ManageDebtAndBanking);
+        group.MapGet("/employees", PayrollAsync).RequireAuthorization(AppPolicies.ManagePayroll);
+        group.MapPost("/employees", SaveEmployeeAsync).RequireAuthorization(AppPolicies.ManagePayroll);
+        group.MapPost("/payroll", CreateSalaryAsync).RequireAuthorization(AppPolicies.ManagePayroll);
+        group.MapGet("/statements/{account}", StatementAsync).RequireAuthorization(AppPolicies.ViewFinancialReports);
+
         return group;
     }
 
@@ -86,4 +99,80 @@ public static class FinanceEndpoints
         var filename = $"{storePrefix}_Finance_{kind}_{date:yyyy-MM-dd}{locationSuffix}.xlsx";
         return Results.File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename);
     }
+
+    public static async Task<IResult> SummaryAsync(
+        DateOnly? date, string? period, int? locationId,
+        HttpContext context, ClosingService closings, IConfiguration configuration)
+    {
+        var targetDate = date ?? AccountingCalendar.Today(configuration);
+        var kind = period == "month" ? ClosingKind.Month : ClosingKind.Day;
+        var result = await closings.ReadAsync(context.User, targetDate, kind, context.RequestAborted, locationId);
+        return Results.Ok(result);
+    }
+
+    public static async Task<IResult> MonthRangeAsync(
+        string? from, string? to, int? locationId,
+        HttpContext context, ClosingService closings, IConfiguration configuration)
+    {
+        var today = AccountingCalendar.Today(configuration);
+        var first = !string.IsNullOrWhiteSpace(from) && FinancialMonthRange.TryParseMonth(from, out var parsedFrom)
+            ? parsedFrom
+            : new DateOnly(today.Year, today.Month, 1).AddMonths(-5);
+        var last = !string.IsNullOrWhiteSpace(to) && FinancialMonthRange.TryParseMonth(to, out var parsedTo)
+            ? parsedTo
+            : new DateOnly(today.Year, today.Month, 1);
+        var result = await closings.ReadMonthRangeAsync(context.User, first, last, locationId, context.RequestAborted);
+        return Results.Ok(result);
+    }
+
+    public static Task<BankPage> BankAsync(HttpContext context, BankService bank) =>
+        bank.ReadAsync(context.User, context.RequestAborted);
+
+    public static async Task<IResult> SaveBankAsync(BankInput input, HttpContext context, BankService bank)
+    {
+        await bank.SaveAsync(context.User, input, context.RequestAborted);
+        return Results.NoContent();
+    }
+
+    public static Task<DebtPage> DebtsAsync(
+        int? lenderId, DateOnly? date, int? page, int? pageSize, int? historyPage,
+        HttpContext context, DebtService debts) =>
+        debts.ReadAsync(context.User, lenderId, context.RequestAborted, page, Math.Clamp(pageSize ?? 30, 1, 100), historyPage, date);
+
+    public static async Task<IResult> AddLenderAsync(LenderInput input, HttpContext context, DebtService debts)
+    {
+        var id = await debts.AddLenderAsync(context.User, input, context.RequestAborted);
+        return Results.Ok(new { id });
+    }
+
+    public static async Task<IResult> PostDebtAsync(DebtPaymentInput input, HttpContext context, DebtService debts)
+    {
+        var id = await debts.PostAsync(context.User, input, context.RequestAborted);
+        return Results.Ok(new { id });
+    }
+
+    public static Task<PayrollSetup> PayrollAsync(
+        DateOnly? month, string? search, int? page, int? pageSize,
+        HttpContext context, EmployeeService employees, IConfiguration configuration)
+    {
+        var m = month ?? AccountingCalendar.Today(configuration);
+        return employees.ReadAsync(context.User, m, context.RequestAborted, page, Math.Clamp(pageSize ?? 30, 1, 100), search);
+    }
+
+    public static async Task<IResult> SaveEmployeeAsync(EmployeeInput input, HttpContext context, EmployeeService employees)
+    {
+        var id = await employees.SaveAsync(context.User, input, context.RequestAborted);
+        return Results.Ok(new { id });
+    }
+
+    public static async Task<IResult> CreateSalaryAsync(SalaryInput input, HttpContext context, EmployeeService employees)
+    {
+        await employees.CreateSalaryAsync(context.User, input, context.RequestAborted);
+        return Results.NoContent();
+    }
+
+    public static Task<BalanceStatement> StatementAsync(
+        string account, string? period, DateOnly? start, DateOnly? end, int? drawerId, int? page,
+        HttpContext context, StatementService statements) =>
+        statements.ReadAsync(context.User, account, period ?? "today", start, end, drawerId, Math.Max(1, page ?? 1), context.RequestAborted);
 }

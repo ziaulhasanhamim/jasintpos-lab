@@ -10,8 +10,9 @@ using JASIntStoreManagement.Persistence.Entities;
 
 namespace JASIntStoreManagement.Services;
 
-public sealed class CashDrawerService(IServiceScopeFactory scopes, IConfiguration? configuration = null, HybridCache? cache = null)
+public sealed class CashDrawerService(IServiceScopeFactory scopes, IConfiguration? configuration = null, HybridCache? cache = null, IPosRealtimeNotifier? realtime = null)
 {
+    private readonly IPosRealtimeNotifier _realtime = realtime ?? NullPosRealtimeNotifier.Instance;
     public async Task<CashDrawerPage> ReadAsync(ClaimsPrincipal actor, int? sessionId = null, CancellationToken ct = default,
         int movementPage = 1, int sessionPage = 1, int pageSize = 30, int countsPage = 1, DateOnly? countsFrom = null, DateOnly? countsTo = null)
     {
@@ -417,6 +418,7 @@ public sealed class CashDrawerService(IServiceScopeFactory scopes, IConfiguratio
 
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            await _realtime.NotifyCashDrawerUpdatedAsync(count.StockLocationId, "CountRecorded", ct);
             return count.Id;
         }, ct);
     }
@@ -537,6 +539,7 @@ public sealed class CashDrawerService(IServiceScopeFactory scopes, IConfiguratio
 
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            await _realtime.NotifyCashDrawerUpdatedAsync(count.StockLocationId, "VarianceAccepted", ct);
         }, ct);
     }
 
@@ -1241,6 +1244,7 @@ public sealed class CashDrawerService(IServiceScopeFactory scopes, IConfiguratio
             {
                 await cache.RemoveByTagAsync("user-locations", ct);
             }
+            await _realtime.NotifyCashDrawerUpdatedAsync(locationId, "DrawerOpened", ct);
             return session.Id;
         }, ct);
     }
@@ -1314,6 +1318,7 @@ public sealed class CashDrawerService(IServiceScopeFactory scopes, IConfiguratio
 
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            await _realtime.NotifyCashDrawerUpdatedAsync(count.StockLocationId, "DrawerClosed", ct);
         }, ct);
     }
 
@@ -1434,6 +1439,7 @@ public sealed class CashDrawerService(IServiceScopeFactory scopes, IConfiguratio
             }
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            await _realtime.NotifyCashDrawerUpdatedAsync(input.DestinationLocationId, "CashTransferred", ct);
         }, ct);
     }
 
@@ -1477,6 +1483,7 @@ public sealed class CashDrawerService(IServiceScopeFactory scopes, IConfiguratio
             });
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            await _realtime.NotifyCashDrawerUpdatedAsync(drawer.StockLocationId ?? 0, "CashAdjusted", ct);
         }, ct);
     }
 

@@ -10,8 +10,9 @@ using JASIntStoreManagement.Persistence.Entities;
 
 namespace JASIntStoreManagement.Services;
 
-public sealed class DeliveryClearingService(IServiceScopeFactory scopes, IConfiguration configuration)
+public sealed class DeliveryClearingService(IServiceScopeFactory scopes, IConfiguration configuration, IPosRealtimeNotifier? realtime = null)
 {
+    private readonly IPosRealtimeNotifier _realtime = realtime ?? NullPosRealtimeNotifier.Instance;
     public const string CourierExpenseCategoryName = "Courier / Delivery Charges";
 
     public async Task<DeliveryClearingPageData> GetPageDataAsync(
@@ -419,6 +420,8 @@ public sealed class DeliveryClearingService(IServiceScopeFactory scopes, IConfig
             }
 
             await transaction.CommitAsync(ct);
+            await _realtime.NotifyDeliveryClearedAsync(sale.StockLocationId, ct);
+            await _realtime.NotifyCashDrawerUpdatedAsync(sale.StockLocationId, "DeliverySettled", ct);
             return sale.Id;
         }, ct);
     }
@@ -583,6 +586,8 @@ public sealed class DeliveryClearingService(IServiceScopeFactory scopes, IConfig
 
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            await _realtime.NotifyDeliveryClearedAsync(sale.StockLocationId, ct);
+            await _realtime.NotifyCashDrawerUpdatedAsync(sale.StockLocationId, "DeliveryReturned", ct);
             return sale.Id;
         }, ct);
     }
@@ -604,6 +609,8 @@ public sealed class DeliveryClearingService(IServiceScopeFactory scopes, IConfig
             var payoutId = await PaymentClearingService.SettleEntriesInTransactionAsync(db, configuration, actorId, input, isCod: true, ct);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            await _realtime.NotifyDeliveryClearedAsync(0, ct);
+            await _realtime.NotifyCashDrawerUpdatedAsync(0, "CodPayout", ct);
             return payoutId;
         }, ct);
     }

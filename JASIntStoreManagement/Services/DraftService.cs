@@ -8,8 +8,9 @@ using JASIntStoreManagement.Persistence;
 
 namespace JASIntStoreManagement.Services;
 
-public sealed class DraftService(IServiceScopeFactory scopes)
+public sealed class DraftService(IServiceScopeFactory scopes, IPosRealtimeNotifier? realtime = null)
 {
+    private readonly IPosRealtimeNotifier _realtime = realtime ?? NullPosRealtimeNotifier.Instance;
     private static string Role(string kind) => kind.Split(':')[0] switch
     {
         "stock-take" => AppRoles.InventoryManager,
@@ -81,6 +82,7 @@ public sealed class DraftService(IServiceScopeFactory scopes)
             draft.UpdatedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            await _realtime.NotifyDraftsChangedAsync(null, ct);
             return new(draft.Revision, draft.Payload, draft.UpdatedAt, draft.SaveId);
         }, ct);
     }

@@ -6,8 +6,9 @@ using JASIntStoreManagement.Persistence;
 
 namespace JASIntStoreManagement.Services;
 
-public sealed class StockTransferService(IServiceScopeFactory scopes, IConfiguration configuration)
+public sealed class StockTransferService(IServiceScopeFactory scopes, IConfiguration configuration, IPosRealtimeNotifier? realtime = null)
 {
+    private readonly IPosRealtimeNotifier _realtime = realtime ?? NullPosRealtimeNotifier.Instance;
     public async Task<IReadOnlyList<LocationRow>> LocationsAsync(ClaimsPrincipal actor, CancellationToken ct = default)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -189,6 +190,7 @@ public sealed class StockTransferService(IServiceScopeFactory scopes, IConfigura
             }
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            await _realtime.NotifyStockUpdatedAsync(null, transfer.Items.Select(i => i.ProductId).Distinct().ToArray(), ct);
             return new(transfer.Id, transfer.Items.Count);
         }, ct);
     }

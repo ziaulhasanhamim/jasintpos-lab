@@ -1,4 +1,5 @@
 using JASIntStoreManagement.Endpoints;
+using JASIntStoreManagement.Hubs;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.ResponseCompression;
@@ -44,7 +45,7 @@ builder.Services.ConfigureApplicationCookie(o =>
         o.Cookie.SameSite = SameSiteMode.Lax;
         o.Events.OnRedirectToLogin = ctx =>
         {
-            if (ctx.Request.Path.StartsWithSegments("/api"))
+            if (ctx.Request.Path.StartsWithSegments("/api") || ctx.Request.Path.StartsWithSegments("/hubs"))
             {
                 ctx.Response.StatusCode = 401;
             }
@@ -56,7 +57,7 @@ builder.Services.ConfigureApplicationCookie(o =>
         };
         o.Events.OnRedirectToAccessDenied = ctx =>
         {
-            if (ctx.Request.Path.StartsWithSegments("/api"))
+            if (ctx.Request.Path.StartsWithSegments("/api") || ctx.Request.Path.StartsWithSegments("/hubs"))
             {
                 ctx.Response.StatusCode = 403;
             }
@@ -98,6 +99,8 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddPosIdentityValidation();
 builder.Services.AddScoped<UserAdministration>();
 builder.Services.AddSingleton<PasswordChangeTracker>();
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<IPosRealtimeNotifier, PosRealtimeNotifier>();
 builder.Services.AddInventoryUi();
 builder.Services.AddHostedService<ImportWorker>();
 
@@ -132,6 +135,7 @@ app.Use(async (context, next) =>
         && context.User.Identity?.IsAuthenticated == true
         && !context.Request.Path.StartsWithSegments("/account")
         && !context.Request.Path.StartsWithSegments("/api")
+        && !context.Request.Path.StartsWithSegments("/hubs")
         && !context.Request.Path.StartsWithSegments("/_blazor")
         && !context.Request.Path.StartsWithSegments("/_framework")
         && !context.Request.Path.Value!.Contains('.'))
@@ -184,6 +188,9 @@ app.MapGroup("/api/entries").MapMoneyEntryEndpoints();
 app.MapGroup("/api/imports").MapImportEndpoints();
 app.MapGroup("/api/drafts").MapDraftEndpoints();
 app.MapGroup("/api/reports").MapReportEndpoints();
+app.MapGroup("/api/servicing").MapServicingEndpoints();
+app.MapGroup("/api/admin").MapAdminEndpoints();
+app.MapHub<PosHub>("/hubs/pos").RequireAuthorization();
 // Public CSS, JavaScript and Auto's WebAssembly downloads don't need cookie validation.
 app.MapStaticAssets().ShortCircuit();
 app.MapRazorComponents<App>()

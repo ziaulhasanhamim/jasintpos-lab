@@ -7,8 +7,9 @@ using JASIntStoreManagement.Persistence;
 
 namespace JASIntStoreManagement.Services;
 
-public sealed partial class StockAdjustmentService(IServiceScopeFactory scopes, IConfiguration configuration)
+public sealed partial class StockAdjustmentService(IServiceScopeFactory scopes, IConfiguration configuration, IPosRealtimeNotifier? realtime = null)
 {
+    private readonly IPosRealtimeNotifier _realtime = realtime ?? NullPosRealtimeNotifier.Instance;
     private const decimal MaximumMoney = 9999999999999999.99m;
     private const decimal MaximumQuantity = 999999999999999.999m;
 
@@ -185,6 +186,7 @@ public sealed partial class StockAdjustmentService(IServiceScopeFactory scopes, 
             });
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            await _realtime.NotifyStockUpdatedAsync(adjustment.StockLocationId, adjustment.Items.Select(i => i.ProductId).Distinct().ToArray(), ct);
             return Result(adjustment);
         }, ct);
     }

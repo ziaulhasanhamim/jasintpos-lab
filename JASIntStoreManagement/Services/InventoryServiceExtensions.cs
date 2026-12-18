@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Caching.Hybrid;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using JASIntStoreManagement.Client.Services;
+using JASIntStoreManagement.Security;
 using JASIntStoreManagement.Services.ML;
 
 namespace JASIntStoreManagement.Services;
@@ -22,6 +24,9 @@ public static class InventoryServiceExtensions
             BusinessTime.ResolveUserTimeZone(
                 sp.GetService<IHttpContextAccessor>()?.HttpContext,
                 sp.GetRequiredService<IConfiguration>()));
+        services.TryAddSingleton<PasswordChangeTracker>();
+        services.TryAddScoped<UserAdministration>();
+        services.TryAddSingleton<IPosRealtimeNotifier>(NullPosRealtimeNotifier.Instance);
         services.AddScoped<ImportActivity>();
         services.AddSingleton<IImportQueue, ImportQueue>();
         services.AddScoped<ImportService>();

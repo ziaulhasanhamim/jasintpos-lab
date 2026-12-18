@@ -8,8 +8,9 @@ using JASIntStoreManagement.Persistence.Entities;
 
 namespace JASIntStoreManagement.Services;
 
-public sealed class SalesService(IServiceScopeFactory scopes, IConfiguration? configuration = null, HybridCache? cache = null)
+public sealed class SalesService(IServiceScopeFactory scopes, IConfiguration? configuration = null, HybridCache? cache = null, IPosRealtimeNotifier? realtime = null)
 {
+    private readonly IPosRealtimeNotifier _realtime = realtime ?? NullPosRealtimeNotifier.Instance;
     public async Task<SalesOptions> OptionsAsync(ClaimsPrincipal actor, CancellationToken ct = default)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -636,11 +637,22 @@ public sealed class SalesService(IServiceScopeFactory scopes, IConfiguration? co
             }
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
-            if (complete && cache is not null)
+            if (complete)
             {
-                await cache.RemoveByTagAsync("monthly-forecast", ct);
-                await cache.RemoveByTagAsync("stock-intelligence", ct);
-                await cache.RemoveByTagAsync("supplier-order-intel", ct);
+                if (cache is not null)
+                {
+                    await cache.RemoveByTagAsync("monthly-forecast", ct);
+                    await cache.RemoveByTagAsync("stock-intelligence", ct);
+                    await cache.RemoveByTagAsync("supplier-order-intel", ct);
+                }
+                var productIds = command.Lines.Select(i => i.ProductId).Distinct().ToArray();
+                await _realtime.NotifySaleChangedAsync(sale.Id, sale.StockLocationId, "Completed", ct);
+                await _realtime.NotifyStockUpdatedAsync(sale.StockLocationId, productIds, ct);
+                await _realtime.NotifyCashDrawerUpdatedAsync(sale.StockLocationId, "SaleCompleted", ct);
+            }
+            else
+            {
+                await _realtime.NotifyDraftsChangedAsync(sale.StockLocationId, ct);
             }
             var collectedPaid = complete ? (isPendingDelivery ? paidAmount - codAmount : paidAmount) : 0m;
             var due = complete ? (total < 0 ? total - paidAmount : Math.Max(0m, (total + Math.Max(0m, customerDue)) - paidAmount)) : (total + Math.Max(0m, customerDue));
@@ -738,6 +750,7 @@ public sealed class SalesService(IServiceScopeFactory scopes, IConfiguration? co
             db.Sales.Remove(sale);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            await _realtime.NotifyDraftsChangedAsync(sale.StockLocationId, ct);
         }, ct);
     }
 

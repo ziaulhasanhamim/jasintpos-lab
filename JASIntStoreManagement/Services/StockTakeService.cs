@@ -7,8 +7,9 @@ using JASIntStoreManagement.Persistence;
 
 namespace JASIntStoreManagement.Services;
 
-public sealed partial class StockTakeService(IServiceScopeFactory scopes, IConfiguration configuration)
+public sealed partial class StockTakeService(IServiceScopeFactory scopes, IConfiguration configuration, IPosRealtimeNotifier? realtime = null)
 {
+    private readonly IPosRealtimeNotifier _realtime = realtime ?? NullPosRealtimeNotifier.Instance;
     public async Task<IReadOnlyList<StockTakeRow>> HistoryAsync(ClaimsPrincipal actor, CancellationToken ct = default)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -370,6 +371,7 @@ public sealed partial class StockTakeService(IServiceScopeFactory scopes, IConfi
             });
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            await _realtime.NotifyStockUpdatedAsync(take.StockLocationId, counted.Select(c => c.ProductId).Distinct().ToArray(), ct);
             return await PageAsync(db, take, ct);
         }, ct);
     }

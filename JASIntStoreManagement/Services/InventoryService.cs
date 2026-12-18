@@ -11,8 +11,9 @@ using JASIntStoreManagement.Security;
 namespace JASIntStoreManagement.Services;
 
 // Each operation owns a short-lived scope/context, including calls from interactive circuits.
-public sealed class InventoryService(IServiceScopeFactory scopes, IConfiguration? configuration = null, HybridCache? cache = null)
+public sealed class InventoryService(IServiceScopeFactory scopes, IConfiguration? configuration = null, HybridCache? cache = null, IPosRealtimeNotifier? realtime = null)
 {
+    private readonly IPosRealtimeNotifier _realtime = realtime ?? NullPosRealtimeNotifier.Instance;
     private static async Task<int> RequireActor(AppDbContext db, ClaimsPrincipal actor, bool manage, CancellationToken ct)
     {
         var (id, _) = await RequireActorWithPermissions(db, actor, manage, ct);
@@ -867,6 +868,7 @@ public sealed class InventoryService(IServiceScopeFactory scopes, IConfiguration
             }
 
             await transaction.CommitAsync(ct);
+            await _realtime.NotifyCatalogChangedAsync(product.Id, productId.HasValue ? "Updated" : "Created", ct);
             return product.Id;
         }, ct);
     }
@@ -1076,6 +1078,7 @@ public sealed class InventoryService(IServiceScopeFactory scopes, IConfiguration
         }
 
         await db.SaveChangesAsync(ct);
+        await _realtime.NotifyCatalogChangedAsync(null, "BulkUpdated", ct);
         return products.Count;
     }
 
@@ -1876,6 +1879,7 @@ public sealed class InventoryService(IServiceScopeFactory scopes, IConfiguration
                 await cache.RemoveByTagAsync("stock-intelligence", ct);
                 await cache.RemoveByTagAsync("supplier-order-intel", ct);
             }
+            await _realtime.NotifyStockUpdatedAsync(purchase.StockLocationId, purchase.Items.Select(i => i.ProductId).Distinct().ToArray(), ct);
             return new(purchase.Id, number, total, paidAmount, balance.CurrentBalance);
         }, ct);
     }
