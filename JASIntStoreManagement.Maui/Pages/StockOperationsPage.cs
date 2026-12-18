@@ -3,16 +3,29 @@ using JASIntStoreManagement.Maui.Components;
 using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
-public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = false) : HookComponent
+public sealed partial class StockOperationsPage : HookComponent
 {
+    [Inject] private readonly PosApiClient _api;
+    [Inject] private readonly PosRealtimeClient _realtime;
+    [Param] private readonly IParameter<PosAppSession> _session;
+
+    [Prop] private AuthUserResponse? _user;
+    [Prop] private bool _isCompact;
+
     public override VisualNode Render()
     {
-        var api = Services.GetRequiredService<PosApiClient>();
-        var realtime = Services.GetRequiredService<PosRealtimeClient>();
+        var user = _user ?? _session.Value.User;
+        if (user is null)
+        {
+            return PosUi.HostPage(PosUi.LoadingBox("Loading stock operations…"), "Stock Operations", _isCompact);
+        }
+
+        var api = _api;
+        var realtime = _realtime;
+        var isCompact = _isCompact || _session.Value.IsCompact;
         var currency = user.CurrencyCode;
 
         var (tab, setTab) = UseState("transfers");
@@ -98,7 +111,7 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
 
         var padH = isCompact ? 14 : 20;
 
-        return Grid("Auto,Auto,*", "*",
+        var root = Grid("Auto,Auto,*", "*",
             VStack(
                 Grid("Auto", "*,Auto",
                     VStack(
@@ -170,6 +183,8 @@ public sealed class StockOperationsPage(AuthUserResponse user, bool isCompact = 
                     }
             ).GridRow(2).Margin(padH, 0, padH, 14)
         );
+
+        return PosUi.HostPage(root, "Stock Operations", isCompact);
     }
 
     private static VisualNode RenderTransfersTab(

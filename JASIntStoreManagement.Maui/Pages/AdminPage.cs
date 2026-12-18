@@ -3,19 +3,32 @@ using JASIntStoreManagement.Maui.Components;
 using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
-public sealed class AdminPage(AuthUserResponse user, string initialTab = "servicing", bool isCompact = false) : HookComponent
+public sealed partial class AdminPage : HookComponent
 {
+    [Inject] private readonly PosApiClient _api;
+    [Param] private readonly IParameter<PosAppSession> _session;
+
+    [Prop] private AuthUserResponse? _user;
+    [Prop] private string _initialTab = "servicing";
+    [Prop] private bool _isCompact;
+
     public override VisualNode Render()
     {
-        var api = Services.GetRequiredService<PosApiClient>();
+        var user = _user ?? _session.Value.User;
+        if (user is null)
+        {
+            return PosUi.HostPage(PosUi.LoadingBox("Loading admin…"), "Servicing & Admin", _isCompact);
+        }
+
+        var api = _api;
+        var isCompact = _isCompact || _session.Value.IsCompact;
         var currency = user.CurrencyCode;
         var isAdmin = user.HasPolicy(PosPolicies.ManageUsers);
 
-        var (tab, setTab) = UseState(string.IsNullOrWhiteSpace(initialTab) ? "servicing" : initialTab);
+        var (tab, setTab) = UseState(string.IsNullOrWhiteSpace(_initialTab) ? "servicing" : _initialTab);
         var (servicing, setServicing) = UseState<MobileServicingPageData?>(null);
         var (settings, setSettings) = UseState<AppCustomizationSettings?>(null);
         var (usersPage, setUsersPage) = UseState<PagedResult<UserListItem>?>(null);
@@ -87,6 +100,16 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
 
         UseEffect(() =>
         {
+            if (!string.IsNullOrWhiteSpace(_session.Value.PendingAdminTab))
+            {
+                var next = _session.Value.PendingAdminTab!;
+                _session.Value.PendingAdminTab = null;
+                setTab(next);
+            }
+        }, _session.Value.PendingAdminTab);
+
+        UseEffect(() =>
+        {
             var cts = new CancellationTokenSource();
             _ = LoadAdminTabAsync(
                 api, tab, isAdmin, srvDate, calYear, auditType, auditSearch, auditPageNum, dcType, dcSearch, dcFrom, dcTo,
@@ -99,7 +122,7 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
 
         var padH = isCompact ? 14 : 20;
 
-        return Grid("Auto,Auto,*", "*",
+        var root = Grid("Auto,Auto,*", "*",
             VStack(
                 Grid("Auto", "*,Auto",
                     VStack(
@@ -190,6 +213,8 @@ public sealed class AdminPage(AuthUserResponse user, string initialTab = "servic
                     }
             ).GridRow(2).Margin(padH, 0, padH, 14)
         );
+
+        return PosUi.HostPage(root, "Servicing & Admin", isCompact);
     }
 
     private static VisualNode RenderServicing(

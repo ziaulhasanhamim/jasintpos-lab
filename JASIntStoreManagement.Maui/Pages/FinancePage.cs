@@ -3,20 +3,35 @@ using JASIntStoreManagement.Maui.Components;
 using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
-public sealed class FinancePage(AuthUserResponse user, string initialTab = "drawer", bool isCompact = false) : HookComponent
+public sealed partial class FinancePage : HookComponent
 {
+    [Inject] private readonly PosApiClient _api;
+    [Inject] private readonly PosRealtimeClient _realtime;
+    [Inject] private readonly ReceiptPrintService _printService;
+    [Param] private readonly IParameter<PosAppSession> _session;
+
+    [Prop] private AuthUserResponse? _user;
+    [Prop] private string _initialTab = "drawer";
+    [Prop] private bool _isCompact;
+
     public override VisualNode Render()
     {
-        var api = Services.GetRequiredService<PosApiClient>();
-        var realtime = Services.GetRequiredService<PosRealtimeClient>();
-        var printService = Services.GetRequiredService<ReceiptPrintService>();
+        var user = _user ?? _session.Value.User;
+        if (user is null)
+        {
+            return PosUi.HostPage(PosUi.LoadingBox("Loading finance…"), "Finance & Drawer", _isCompact);
+        }
+
+        var api = _api;
+        var realtime = _realtime;
+        var printService = _printService;
+        var isCompact = _isCompact || _session.Value.IsCompact;
         var currency = user.CurrencyCode;
 
-        var (tab, setTab) = UseState(string.IsNullOrWhiteSpace(initialTab) ? "drawer" : initialTab);
+        var (tab, setTab) = UseState(string.IsNullOrWhiteSpace(_initialTab) ? "drawer" : _initialTab);
         var (drawer, setDrawer) = UseState<CashDrawerPage?>(null);
         var (countsPage, setCountsPage) = UseState(1);
         var (countsPeriod, setCountsPeriod) = UseState("all");
@@ -82,6 +97,16 @@ public sealed class FinancePage(AuthUserResponse user, string initialTab = "draw
 
         UseEffect(() =>
         {
+            if (!string.IsNullOrWhiteSpace(_session.Value.PendingFinanceTab))
+            {
+                var next = _session.Value.PendingFinanceTab!;
+                _session.Value.PendingFinanceTab = null;
+                setTab(next);
+            }
+        }, _session.Value.PendingFinanceTab);
+
+        UseEffect(() =>
+        {
             void OnDrawer(PosCashDrawerUpdatedEvent _) => setTick(tick + 1);
             void OnDeliv(PosDeliveryClearedEvent _) => setTick(tick + 1);
             realtime.CashDrawerUpdated += OnDrawer;
@@ -119,7 +144,7 @@ public sealed class FinancePage(AuthUserResponse user, string initialTab = "draw
 
         var padH = isCompact ? 14 : 20;
 
-        return Grid("Auto,Auto,*", "*",
+        var root = Grid("Auto,Auto,*", "*",
             VStack(
                 Grid("Auto", "*,Auto",
                     VStack(
@@ -206,6 +231,8 @@ public sealed class FinancePage(AuthUserResponse user, string initialTab = "draw
                     }
             ).GridRow(2).Margin(padH, 0, padH, 14)
         );
+
+        return PosUi.HostPage(root, "Finance & Drawer", isCompact);
     }
 
     private static VisualNode RenderDrawerTab(

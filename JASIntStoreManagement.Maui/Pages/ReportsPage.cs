@@ -3,7 +3,6 @@ using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
 using MauiReactor.Shapes;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
@@ -17,8 +16,16 @@ public sealed record ReportCatalogEntry(
     Color SoftBg,
     string? Policy = null);
 
-public sealed class ReportsPage(AuthUserResponse user, string? initialReport = null, bool isCompact = false) : HookComponent
+public sealed partial class ReportsPage : HookComponent
 {
+    [Inject] private readonly PosApiClient _api;
+    [Inject] private readonly ReceiptPrintService _printService;
+    [Param] private readonly IParameter<PosAppSession> _session;
+    [Param] private readonly IParameter<BillNavigationArgs> _billArgs;
+
+    [Prop] private AuthUserResponse? _user;
+    [Prop] private string? _initialReport;
+    [Prop] private bool _isCompact;
     private static readonly ReportCatalogEntry[] AllReports =
     [
         // 1. Visual Analytics & Intelligence
@@ -52,17 +59,24 @@ public sealed class ReportsPage(AuthUserResponse user, string? initialReport = n
 
     public override VisualNode Render()
     {
-        var api = Services.GetRequiredService<PosApiClient>();
-        var printService = Services.GetRequiredService<ReceiptPrintService>();
+        var user = _user ?? _session.Value.User;
+        if (user is null)
+        {
+            return PosUi.HostPage(PosUi.LoadingBox("Loading reports…"), "Reports & Analytics", _isCompact);
+        }
+
+        var api = _api;
+        var printService = _printService;
+        var isCompact = _isCompact || _session.Value.IsCompact;
         var currency = user.CurrencyCode;
 
         var visibleReports = AllReports
             .Where(r => string.IsNullOrEmpty(r.Policy) || user.HasPolicy(r.Policy))
             .ToArray();
 
-        var normalizedInitial = !string.IsNullOrWhiteSpace(initialReport)
-            && visibleReports.Any(r => r.Key == initialReport)
-            ? initialReport
+        var normalizedInitial = !string.IsNullOrWhiteSpace(_initialReport)
+            && visibleReports.Any(r => r.Key == _initialReport)
+            ? _initialReport
             : null;
 
         var (selectedReport, setSelectedReport) = UseState<string?>(normalizedInitial);
@@ -114,8 +128,6 @@ public sealed class ReportsPage(AuthUserResponse user, string? initialReport = n
         var (monthRange, setMonthRange) = UseState<FinancialMonthRange?>(null);
         var (deliveryMargin, setDeliveryMargin) = UseState<DeliveryMarginReportDto?>(null);
 
-        var (selectedBillId, setSelectedBillId) = UseState<int?>(null);
-        var (billFormat, setBillFormat) = UseState("a4");
         var (loading, setLoading) = UseState(false);
         var (error, setError) = UseState<string?>(null);
         var (notice, setNotice) = UseState<string?>(null);
@@ -123,10 +135,22 @@ public sealed class ReportsPage(AuthUserResponse user, string? initialReport = n
 
         UseEffect(() =>
         {
+            var pending = _session.Value.PendingReportKey;
+            if (!string.IsNullOrWhiteSpace(pending) && visibleReports.Any(r => r.Key == pending))
+            {
+                _session.Value.PendingReportKey = null;
+                setSelectedReport(pending);
+                setPage(1);
+                setPeriod(pending == "sales" ? "today" : pending == "yearprofit" ? "year" : "month");
+            }
+        }, _session.Value.PendingReportKey);
+
+        UseEffect(() =>
+        {
             var cts = new CancellationTokenSource();
             _ = LoadLookupsAsync(api, setLocations, setCategories, setSuppliers, cts.Token);
             return () => cts.Cancel();
-        }, 0);
+        });
 
         UseEffect(() =>
         {
@@ -154,7 +178,7 @@ public sealed class ReportsPage(AuthUserResponse user, string? initialReport = n
 
         if (string.IsNullOrWhiteSpace(selectedReport))
         {
-            return RenderCategoryHub(
+            return PosUi.HostPage(RenderCategoryHub(
                 visibleReports,
                 hubCategory,
                 hubSearch,
@@ -171,7 +195,22 @@ public sealed class ReportsPage(AuthUserResponse user, string? initialReport = n
                     setSelectedReport(key);
                 },
                 padH,
-                isCompact);
+                isCompact), "Reports & Analytics", isCompact);
+        }
+
+        void OpenBill(int id, string fmt)
+        {
+            _billArgs.Set(args =>
+            {
+                args.BillId = id;
+                args.Currency = currency;
+                args.InitialFormat = fmt;
+                args.OnVoided = _ => setTick(tick + 1);
+                args.OnExchange = null;
+            });
+            _ = (CurrentShell is not null
+                ? CurrentShell.GoToAsync<BillViewerPage>()
+                : (Navigation?.PushAsync<BillViewerPage>() ?? Task.CompletedTask));
         }
 
         var currentMeta = visibleReports.FirstOrDefault(r => r.Key == selectedReport) ?? visibleReports.First();
@@ -182,7 +221,7 @@ public sealed class ReportsPage(AuthUserResponse user, string? initialReport = n
         var showDateFilter = selectedReport is not ("intelligence" or "velocity" or "valuation" or "outstanding" or "yearprofit" or "monthrange");
         var showEntityFilters = selectedReport is not ("profit" or "yearprofit" or "monthrange");
 
-        return Grid("Auto,Auto,*", "*",
+        return PosUi.HostPage(Grid("Auto,Auto,*", "*",
             VStack(
                 Grid("Auto", "*,Auto",
                     HStack(
@@ -262,19 +301,9 @@ public sealed class ReportsPage(AuthUserResponse user, string? initialReport = n
                         "outstanding" => RenderOutstanding(outstandingReport, outSuppliers, outCredits, setOutSuppliers, setOutCredits, currency, page, setPage, isCompact),
                         "monthrange" => RenderMonthRange(monthRange, currency),
                         "deliverymargin" => RenderDeliveryMargin(deliveryMargin, currency),
-                        _ => RenderSales(salesReport, currency, page, setPage, isCompact, (id, fmt) => { setBillFormat(fmt); setSelectedBillId(id); })
+                        _ => RenderSales(salesReport, currency, page, setPage, isCompact, OpenBill)
                     }
             ).GridRow(2).Margin(padH, 0, padH, 14),
-
-            selectedBillId.HasValue
-                ? new BillViewerModal(
-                    selectedBillId.Value,
-                    currency,
-                    () => setSelectedBillId(null),
-                    _ => setTick(tick + 1),
-                    isCompact: isCompact,
-                    initialFormat: billFormat).GridRowSpan(3)
-                : (VisualNode)BoxView().HeightRequest(0),
 
             RenderPickerOverlay(
                 pickerMode, visibleReports, locations, categories, suppliers, stockStmt?.AvailableProducts ?? [],
@@ -287,7 +316,7 @@ public sealed class ReportsPage(AuthUserResponse user, string? initialReport = n
                 v => { setSortBy(v); setPage(1); },
                 () => setPickerMode(null))
                 .GridRowSpan(3)
-        );
+        ), currentMeta.Title, isCompact);
     }
 
     // ── Step 1: Categorized Reports Hub ───────────────────────────────────────
@@ -1065,27 +1094,57 @@ public sealed class ReportsPage(AuthUserResponse user, string? initialReport = n
         if (mode is null) return new MauiReactor.BoxView().HeightRequest(0);
         return mode switch
         {
-            "report" => new SearchablePickerModal("Switch Report",
-                reports.Select((r, idx) => new PickerOption(idx + 1, r.Title, r.Category)).ToArray(),
-                Array.FindIndex(reports, r => r.Key == currentReport) + 1,
-                o =>
+            "report" => new SearchablePickerModal()
+                .Title("Switch Report")
+                .StaticItems(reports.Select((r, idx) => new PickerOption(idx + 1, r.Title, r.Category)).ToArray())
+                .SelectedId(Array.FindIndex(reports, r => r.Key == currentReport) + 1)
+                .OnSelect(o =>
                 {
                     if (o is not null && o.Id >= 1 && o.Id <= reports.Length)
                         onPickReport(reports[o.Id - 1].Key);
-                }, onClose),
-            "location" => new SearchablePickerModal("Filter Branch", locs.Select(x => new PickerOption(x.Id, x.Name)).ToArray(), locId, o => setLoc(o?.Id), onClose, allowClear: true, clearLabel: "All Branches"),
-            "category" => new SearchablePickerModal("Filter Category", cats.Select(x => new PickerOption(x.Id, x.Name)).ToArray(), catId, o => setCat(o?.Id), onClose, allowClear: true, clearLabel: "All Categories"),
-            "supplier" => new SearchablePickerModal("Filter Supplier", sups.Select(x => new PickerOption(x.Id, x.Name)).ToArray(), supId, o => setSup(o?.Id), onClose, allowClear: true, clearLabel: "All Suppliers"),
-            "stockproduct" => new SearchablePickerModal("Select Stock Item", stockProducts.Select(x => new PickerOption(x.Id, x.Name)).ToArray(), stockProdId, o => setStockProd(o?.Id), onClose),
-            "sort" => new SearchablePickerModal("Sort Report",
-                [
+                })
+                .OnClose(onClose),
+            "location" => new SearchablePickerModal()
+                .Title("Filter Branch")
+                .StaticItems(locs.Select(x => new PickerOption(x.Id, x.Name)).ToArray())
+                .SelectedId(locId)
+                .OnSelect(o => setLoc(o?.Id))
+                .OnClose(onClose)
+                .AllowClear(true)
+                .ClearLabel("All Branches"),
+            "category" => new SearchablePickerModal()
+                .Title("Filter Category")
+                .StaticItems(cats.Select(x => new PickerOption(x.Id, x.Name)).ToArray())
+                .SelectedId(catId)
+                .OnSelect(o => setCat(o?.Id))
+                .OnClose(onClose)
+                .AllowClear(true)
+                .ClearLabel("All Categories"),
+            "supplier" => new SearchablePickerModal()
+                .Title("Filter Supplier")
+                .StaticItems(sups.Select(x => new PickerOption(x.Id, x.Name)).ToArray())
+                .SelectedId(supId)
+                .OnSelect(o => setSup(o?.Id))
+                .OnClose(onClose)
+                .AllowClear(true)
+                .ClearLabel("All Suppliers"),
+            "stockproduct" => new SearchablePickerModal()
+                .Title("Select Stock Item")
+                .StaticItems(stockProducts.Select(x => new PickerOption(x.Id, x.Name)).ToArray())
+                .SelectedId(stockProdId)
+                .OnSelect(o => setStockProd(o?.Id))
+                .OnClose(onClose),
+            "sort" => new SearchablePickerModal()
+                .Title("Sort Report")
+                .StaticItems([
                     new PickerOption(1, "Newest First", "Date descending"),
                     new PickerOption(2, "Oldest First", "Date ascending"),
                     new PickerOption(3, "Highest Amount", "Value descending"),
                     new PickerOption(4, "Lowest Amount", "Value ascending")
-                ],
-                sortBy switch { "date_asc" => 2, "total_desc" => 3, "total_asc" => 4, _ => 1 },
-                o => setSort(o?.Id switch { 2 => "date_asc", 3 => "total_desc", 4 => "total_asc", _ => "date_desc" }), onClose),
+                ])
+                .SelectedId(sortBy switch { "date_asc" => 2, "total_desc" => 3, "total_asc" => 4, _ => 1 })
+                .OnSelect(o => setSort(o?.Id switch { 2 => "date_asc", 3 => "total_desc", 4 => "total_asc", _ => "date_desc" }))
+                .OnClose(onClose),
             _ => new MauiReactor.BoxView().HeightRequest(0)
         };
     }

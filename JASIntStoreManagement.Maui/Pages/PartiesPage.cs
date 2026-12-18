@@ -3,15 +3,27 @@ using JASIntStoreManagement.Maui.Components;
 using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
-public sealed class PartiesPage(AuthUserResponse user, bool isCompact = false) : HookComponent
+public sealed partial class PartiesPage : HookComponent
 {
+    [Inject] private readonly PosApiClient _api;
+    [Param] private readonly IParameter<PosAppSession> _session;
+
+    [Prop] private AuthUserResponse? _user;
+    [Prop] private bool _isCompact;
+
     public override VisualNode Render()
     {
-        var api = Services.GetRequiredService<PosApiClient>();
+        var user = _user ?? _session.Value.User;
+        if (user is null)
+        {
+            return PosUi.HostPage(PosUi.LoadingBox("Loading directory…"), "Customers & Suppliers", _isCompact);
+        }
+
+        var api = _api;
+        var isCompact = _isCompact || _session.Value.IsCompact;
         var currency = user.CurrencyCode;
 
         var (tab, setTab) = UseState("customers");
@@ -49,7 +61,7 @@ public sealed class PartiesPage(AuthUserResponse user, bool isCompact = false) :
 
         var padH = isCompact ? 14 : 20;
 
-        return Grid("Auto,Auto,*,Auto", "*",
+        return PosUi.HostPage(Grid("Auto,Auto,*,Auto", "*",
             VStack(
                 Grid("Auto", "*,Auto",
                     VStack(
@@ -127,7 +139,7 @@ public sealed class PartiesPage(AuthUserResponse user, bool isCompact = false) :
                     ).Spacing(8)
                 }.Spacing(10), () => setShowNewModal(false), tab == "customers" ? "New Customer" : "New Supplier", isCompact).GridRowSpan(4)
                 : (VisualNode)BoxView().HeightRequest(0)
-        );
+        ), "Customers & Suppliers", isCompact);
     }
 
     private static VisualNode RenderCustomers(CustomerDirectory? dir, string currency, Action<CustomerRow> onOpen)

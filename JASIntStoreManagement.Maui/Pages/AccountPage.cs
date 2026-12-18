@@ -2,19 +2,31 @@ using JASIntStoreManagement.Maui.Components;
 using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
-public sealed class AccountPage(AuthUserResponse user, Action onSignedOut, Action<AuthUserResponse> onUserRefreshed, bool isCompact = false) : HookComponent
+public sealed partial class AccountPage : HookComponent
 {
+    [Inject] private readonly PosApiClient _api;
+    [Inject] private readonly PosRealtimeClient _realtime;
+    [Param] private readonly IParameter<PosAppSession> _session;
+
+    [Prop] private AuthUserResponse? _user;
+    [Prop] private Action? _onSignedOut;
+    [Prop] private Action<AuthUserResponse>? _onUserRefreshed;
+    [Prop] private bool _isCompact;
+
     public override VisualNode Render()
     {
-        var api = Services.GetRequiredService<PosApiClient>();
-        var realtime = Services.GetRequiredService<PosRealtimeClient>();
+        var user = _user ?? _session.Value.User;
+        if (user is null)
+        {
+            return PosUi.HostPage(PosUi.LoadingBox("Loading account…"), "Account & Theme", _isCompact);
+        }
 
-        var (serverUrl, setServerUrl) = UseState(api.BaseUrl);
-        var (liveState, setLiveState) = UseState(realtime.State);
+        var isCompact = _isCompact || _session.Value.IsCompact;
+        var (serverUrl, setServerUrl) = UseState(_api.BaseUrl);
+        var (liveState, setLiveState) = UseState(_realtime.State);
         var (darkMode, setDarkMode) = UseState(PosColors.IsDark);
         var (currPass, setCurrPass) = UseState("");
         var (newPass, setNewPass) = UseState("");
@@ -26,11 +38,11 @@ public sealed class AccountPage(AuthUserResponse user, Action onSignedOut, Actio
         UseEffect(() =>
         {
             void OnState(RealtimeConnectionState s) => setLiveState(s);
-            realtime.StateChanged += OnState;
-            return () => realtime.StateChanged -= OnState;
-        }, 0);
+            _realtime.StateChanged += OnState;
+            return () => _realtime.StateChanged -= OnState;
+        });
 
-        return ScrollView(
+        var content = ScrollView(
             VStack(
                 VStack(
                     Label("Account & Terminal")
@@ -79,25 +91,25 @@ public sealed class AccountPage(AuthUserResponse user, Action onSignedOut, Actio
                                 setDarkMode(PosColors.IsDark);
                             }).Margin(0, 0, 8, 8),
                             PosUi.Pill(
-                                liveState == RealtimeConnectionState.Connected && !string.IsNullOrWhiteSpace(realtime.ActiveTransport)
-                                    ? $"SignalR: Connected ({realtime.ActiveTransport})"
+                                liveState == RealtimeConnectionState.Connected && !string.IsNullOrWhiteSpace(_realtime.ActiveTransport)
+                                    ? $"SignalR: Connected ({_realtime.ActiveTransport})"
                                     : $"SignalR: {liveState}",
                                 liveState == RealtimeConnectionState.Connected ? PosColors.SuccessSoft : PosColors.WarningSoft,
                                 liveState == RealtimeConnectionState.Connected ? PosColors.SuccessText : PosColors.WarningText).Margin(0, 0, 8, 8),
                             PosUi.SecondaryButton(
                                 liveState == RealtimeConnectionState.Connecting ? "Connecting…" : "Reconnect Live Hub",
-                                () => _ = realtime.ConnectAsync(),
+                                () => _ = _realtime.ConnectAsync(),
                                 !busy && liveState != RealtimeConnectionState.Connecting).Margin(0, 0, 8, 8)
                         ).Wrap(Microsoft.Maui.Layouts.FlexWrap.Wrap),
 
-                        !string.IsNullOrWhiteSpace(realtime.LastError) && liveState != RealtimeConnectionState.Connected
-                            ? PosUi.Banner($"Hub issue: {realtime.LastError}", isError: true)
+                        !string.IsNullOrWhiteSpace(_realtime.LastError) && liveState != RealtimeConnectionState.Connected
+                            ? PosUi.Banner($"Hub issue: {_realtime.LastError}", isError: true)
                             : BoxView().HeightRequest(0),
 
-                        realtime.LastConnectedAt.HasValue || realtime.RecentEvents.Count > 0
-                            ? Label(realtime.RecentEvents.Count > 0
-                                    ? $"Live feed: {string.Join("  |  ", realtime.RecentEvents.Take(3))}"
-                                    : $"Last connected: {realtime.LastConnectedAt!.Value.ToLocalTime():HH:mm:ss}")
+                        _realtime.LastConnectedAt.HasValue || _realtime.RecentEvents.Count > 0
+                            ? Label(_realtime.RecentEvents.Count > 0
+                                    ? $"Live feed: {string.Join("  |  ", _realtime.RecentEvents.Take(3))}"
+                                    : $"Last connected: {_realtime.LastConnectedAt!.Value.ToLocalTime():HH:mm:ss}")
                                 .FontSize(11)
                                 .TextColor(PosColors.TextMuted)
                             : BoxView().HeightRequest(0),
@@ -127,17 +139,17 @@ public sealed class AccountPage(AuthUserResponse user, Action onSignedOut, Actio
                             PosUi.ChipButton("Lab Cloud (Render)", serverUrl.Contains("jasintpos-lab", StringComparison.OrdinalIgnoreCase), () =>
                             {
                                 setServerUrl(PosApiClient.LabProductionServerUrl);
-                                api.SetBaseUrl(PosApiClient.LabProductionServerUrl);
-                                setNotice($"Server switched to {api.BaseUrl}.");
+                                _api.SetBaseUrl(PosApiClient.LabProductionServerUrl);
+                                setNotice($"Server switched to {_api.BaseUrl}.");
                             }).Margin(0, 0, 8, 8),
                             PosUi.SecondaryButton("Save Server URL", () =>
                             {
-                                api.SetBaseUrl(serverUrl);
-                                _ = realtime.ConnectAsync();
-                                setNotice($"Server URL updated to {api.BaseUrl}.");
+                                _api.SetBaseUrl(serverUrl);
+                                _ = _realtime.ConnectAsync();
+                                setNotice($"Server URL updated to {_api.BaseUrl}.");
                             }, !busy).Margin(0, 0, 8, 8),
-                            PosUi.SecondaryButton(busy ? "Refreshing…" : "Refresh Permissions", () => _ = RefreshProfileAsync(api, setBusy, setError, setNotice), !busy).Margin(0, 0, 8, 8),
-                            PosUi.PrimaryButton("Sign Out", () => _ = SignOutAsync(api, realtime, setBusy), !busy, PosColors.Danger).Margin(0, 0, 8, 8)
+                            PosUi.SecondaryButton(busy ? "Refreshing…" : "Refresh Permissions", () => _ = RefreshProfileAsync(setBusy, setError, setNotice), !busy).Margin(0, 0, 8, 8),
+                            PosUi.PrimaryButton("Sign Out", () => _ = SignOutAsync(setBusy), !busy, PosColors.Danger).Margin(0, 0, 8, 8)
                         ).Wrap(Microsoft.Maui.Layouts.FlexWrap.Wrap)
                     ).Spacing(12)
                 ),
@@ -152,7 +164,7 @@ public sealed class AccountPage(AuthUserResponse user, Action onSignedOut, Actio
                         PosUi.InputField("New Password", newPass, setNewPass, "At least 8 characters", isPassword: true),
                         PosUi.InputField("Confirm New Password", confirmPass, setConfirmPass, "Re-enter new password", isPassword: true),
                         PosUi.PrimaryButton("Update Password", () => _ = ChangePasswordAsync(
-                            api, currPass, newPass, confirmPass, setBusy, setCurrPass, setNewPass, setConfirmPass, setError, setNotice), !busy)
+                            currPass, newPass, confirmPass, setBusy, setCurrPass, setNewPass, setConfirmPass, setError, setNotice), !busy)
                     ).Spacing(10)
                 )
             )
@@ -160,22 +172,36 @@ public sealed class AccountPage(AuthUserResponse user, Action onSignedOut, Actio
             .Padding(isCompact ? 14 : 20)
             .MaximumWidthRequest(780)
         );
+
+        return PosUi.HostPage(content, "Account & Theme", isCompact);
     }
 
-    private async Task RefreshProfileAsync(PosApiClient api, Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice)
+    private void NotifySignedOut()
+    {
+        if (_onSignedOut is not null) _onSignedOut();
+        else _session.Value.OnSignedOut?.Invoke();
+    }
+
+    private void NotifyUserRefreshed(AuthUserResponse refreshed)
+    {
+        if (_onUserRefreshed is not null) _onUserRefreshed(refreshed);
+        else _session.Value.OnUserRefreshed?.Invoke(refreshed);
+    }
+
+    private async Task RefreshProfileAsync(Action<bool> setBusy, Action<string?> setError, Action<string?> setNotice)
     {
         setBusy(true);
         setError(null);
         setNotice(null);
         try
         {
-            var fresh = await api.TryGetMeAsync();
+            var fresh = await _api.TryGetMeAsync();
             if (fresh is null)
             {
-                onSignedOut();
+                NotifySignedOut();
                 return;
             }
-            onUserRefreshed(fresh);
+            NotifyUserRefreshed(fresh);
             setNotice("Permissions and store settings refreshed.");
         }
         catch (Exception ex) { setError(ex.Message); }
@@ -183,7 +209,6 @@ public sealed class AccountPage(AuthUserResponse user, Action onSignedOut, Actio
     }
 
     private async Task ChangePasswordAsync(
-        PosApiClient api,
         string curr,
         string next,
         string confirm,
@@ -199,7 +224,7 @@ public sealed class AccountPage(AuthUserResponse user, Action onSignedOut, Actio
         setNotice(null);
         try
         {
-            await api.ChangePasswordAsync(new ChangePasswordRequest(curr, next, confirm));
+            await _api.ChangePasswordAsync(new ChangePasswordRequest(curr, next, confirm));
             setCurr("");
             setNext("");
             setConfirm("");
@@ -209,12 +234,12 @@ public sealed class AccountPage(AuthUserResponse user, Action onSignedOut, Actio
         finally { setBusy(false); }
     }
 
-    private async Task SignOutAsync(PosApiClient api, PosRealtimeClient realtime, Action<bool> setBusy)
+    private async Task SignOutAsync(Action<bool> setBusy)
     {
         setBusy(true);
-        await realtime.DisconnectAsync();
-        await api.LogoutAsync();
+        await _realtime.DisconnectAsync();
+        await _api.LogoutAsync();
         setBusy(false);
-        onSignedOut();
+        NotifySignedOut();
     }
 }

@@ -3,17 +3,31 @@ using JASIntStoreManagement.Maui.Components;
 using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
-public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) : HookComponent
+public sealed partial class CatalogPage : HookComponent
 {
+    [Inject] private readonly PosApiClient _api;
+    [Inject] private readonly PosRealtimeClient _realtime;
+    [Inject] private readonly ReceiptPrintService _printService;
+    [Param] private readonly IParameter<PosAppSession> _session;
+
+    [Prop] private AuthUserResponse? _user;
+    [Prop] private bool _isCompact;
+
     public override VisualNode Render()
     {
-        var api = Services.GetRequiredService<PosApiClient>();
-        var realtime = Services.GetRequiredService<PosRealtimeClient>();
-        var printService = Services.GetRequiredService<ReceiptPrintService>();
+        var user = _user ?? _session.Value.User;
+        if (user is null)
+        {
+            return PosUi.HostPage(PosUi.LoadingBox("Loading catalog…"), "Catalog & Intel", _isCompact);
+        }
+
+        var api = _api;
+        var realtime = _realtime;
+        var printService = _printService;
+        var isCompact = _isCompact || _session.Value.IsCompact;
         var currency = user.CurrencyCode;
         var canManage = user.HasPolicy(PosPolicies.ManageInventory);
         var canAdjust = user.HasPolicy(PosPolicies.ManageStockAdjustment);
@@ -219,7 +233,7 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
                 : BoxView().WidthRequest(0)
         ).Spacing(8);
 
-        return Grid("*", "*",
+        return PosUi.HostPage(Grid("*", "*",
             Grid("Auto,Auto,Auto,Auto,Auto,*,Auto", "*",
                 (isCompact
                     ? (VisualNode)VStack(headerTitle, headerActions).Spacing(8).GridRow(0).Margin(padH, 12, padH, 8)
@@ -454,7 +468,7 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
                 setNewCategoryId, setNewSupplierId, setNewSupplierLabel,
                 setEditCategoryId, setEditSupplierId, setEditSupplierLabel,
                 setAdjustLocationId, setPage, setPickerMode)
-        );
+        ), "Catalog & Intel", isCompact);
     }
 
     private static async Task LoadFiltersAsync(
@@ -1382,97 +1396,94 @@ public sealed class CatalogPage(AuthUserResponse user, bool isCompact = false) :
         Action<string?> setPickerMode) =>
         pickerMode switch
         {
-            "filter-location" => new SearchablePickerModal(
-                "Filter by Location",
-                locations.Select(l => new PickerOption(l.Id, l.Name)).ToArray(),
-                selectedLocationId,
-                opt => { setSelectedLocationId(opt?.Id); setPage(1); },
-                () => setPickerMode(null),
-                allowClear: true,
-                clearLabel: "All Locations",
-                searchPlaceholder: "Search location…"),
+            "filter-location" => new SearchablePickerModal()
+                .Title("Filter by Location")
+                .StaticItems(locations.Select(l => new PickerOption(l.Id, l.Name)).ToArray())
+                .SelectedId(selectedLocationId)
+                .OnSelect(opt => { setSelectedLocationId(opt?.Id); setPage(1); })
+                .OnClose(() => setPickerMode(null))
+                .AllowClear(true)
+                .ClearLabel("All Locations")
+                .SearchPlaceholder("Search location…"),
 
-            "filter-category" => new SearchablePickerModal(
-                "Filter by Category",
-                categories.Select(c => new PickerOption(c.Id, c.Name)).ToArray(),
-                selectedCategoryId,
-                opt => { setSelectedCategoryId(opt?.Id); setPage(1); },
-                () => setPickerMode(null),
-                allowClear: true,
-                clearLabel: "All Categories",
-                searchPlaceholder: "Search category…"),
+            "filter-category" => new SearchablePickerModal()
+                .Title("Filter by Category")
+                .StaticItems(categories.Select(c => new PickerOption(c.Id, c.Name)).ToArray())
+                .SelectedId(selectedCategoryId)
+                .OnSelect(opt => { setSelectedCategoryId(opt?.Id); setPage(1); })
+                .OnClose(() => setPickerMode(null))
+                .AllowClear(true)
+                .ClearLabel("All Categories")
+                .SearchPlaceholder("Search category…"),
 
-            "filter-supplier" => new SearchablePickerModal(
-                "Filter by Supplier",
-                [],
-                selectedSupplierId,
-                opt =>
+            "filter-supplier" => new SearchablePickerModal()
+                .Title("Filter by Supplier")
+                .SelectedId(selectedSupplierId)
+                .OnSelect(opt =>
                 {
                     setSelectedSupplierId(opt?.Id);
                     setSelectedSupplierLabel(opt?.Title);
                     setPage(1);
-                },
-                () => setPickerMode(null),
-                allowClear: true,
-                clearLabel: "All Suppliers",
-                searchPlaceholder: "Search supplier name or phone…",
-                loadPageAsync: (q, p, s, ct) => LoadSuppliersPickerPageAsync(api, currency, q, p, s, ct)),
+                })
+                .OnClose(() => setPickerMode(null))
+                .AllowClear(true)
+                .ClearLabel("All Suppliers")
+                .SearchPlaceholder("Search supplier name or phone…")
+                .LoadPageAsync((q, p, s, ct) => LoadSuppliersPickerPageAsync(api, currency, q, p, s, ct)),
 
-            "create-category" => new SearchablePickerModal(
-                "Choose Category",
-                categories.Select(c => new PickerOption(c.Id, c.Name)).ToArray(),
-                newCategoryId,
-                opt => { if (opt is not null) setNewCategoryId(opt.Id); },
-                () => setPickerMode(null),
-                searchPlaceholder: "Search category…"),
+            "create-category" => new SearchablePickerModal()
+                .Title("Choose Category")
+                .StaticItems(categories.Select(c => new PickerOption(c.Id, c.Name)).ToArray())
+                .SelectedId(newCategoryId)
+                .OnSelect(opt => { if (opt is not null) setNewCategoryId(opt.Id); })
+                .OnClose(() => setPickerMode(null))
+                .SearchPlaceholder("Search category…"),
 
-            "create-supplier" => new SearchablePickerModal(
-                "Choose Default Supplier",
-                [],
-                newSupplierId,
-                opt =>
+            "create-supplier" => new SearchablePickerModal()
+                .Title("Choose Default Supplier")
+                .SelectedId(newSupplierId)
+                .OnSelect(opt =>
                 {
                     if (opt is not null)
                     {
                         setNewSupplierId(opt.Id);
                         setNewSupplierLabel(opt.Title);
                     }
-                },
-                () => setPickerMode(null),
-                searchPlaceholder: "Search supplier name or phone…",
-                loadPageAsync: (q, p, s, ct) => LoadSuppliersPickerPageAsync(api, currency, q, p, s, ct)),
+                })
+                .OnClose(() => setPickerMode(null))
+                .SearchPlaceholder("Search supplier name or phone…")
+                .LoadPageAsync((q, p, s, ct) => LoadSuppliersPickerPageAsync(api, currency, q, p, s, ct)),
 
-            "edit-category" => new SearchablePickerModal(
-                "Choose Category",
-                categories.Select(c => new PickerOption(c.Id, c.Name)).ToArray(),
-                editCategoryId,
-                opt => { if (opt is not null) setEditCategoryId(opt.Id); },
-                () => setPickerMode(null),
-                searchPlaceholder: "Search category…"),
+            "edit-category" => new SearchablePickerModal()
+                .Title("Choose Category")
+                .StaticItems(categories.Select(c => new PickerOption(c.Id, c.Name)).ToArray())
+                .SelectedId(editCategoryId)
+                .OnSelect(opt => { if (opt is not null) setEditCategoryId(opt.Id); })
+                .OnClose(() => setPickerMode(null))
+                .SearchPlaceholder("Search category…"),
 
-            "edit-supplier" => new SearchablePickerModal(
-                "Choose Default Supplier",
-                [],
-                editSupplierId,
-                opt =>
+            "edit-supplier" => new SearchablePickerModal()
+                .Title("Choose Default Supplier")
+                .SelectedId(editSupplierId)
+                .OnSelect(opt =>
                 {
                     if (opt is not null)
                     {
                         setEditSupplierId(opt.Id);
                         setEditSupplierLabel(opt.Title);
                     }
-                },
-                () => setPickerMode(null),
-                searchPlaceholder: "Search supplier name or phone…",
-                loadPageAsync: (q, p, s, ct) => LoadSuppliersPickerPageAsync(api, currency, q, p, s, ct)),
+                })
+                .OnClose(() => setPickerMode(null))
+                .SearchPlaceholder("Search supplier name or phone…")
+                .LoadPageAsync((q, p, s, ct) => LoadSuppliersPickerPageAsync(api, currency, q, p, s, ct)),
 
-            "adjust-location" => new SearchablePickerModal(
-                "Adjustment Location",
-                locations.Select(l => new PickerOption(l.Id, l.Name)).ToArray(),
-                adjustLocationId,
-                opt => { if (opt is not null) setAdjustLocationId(opt.Id); },
-                () => setPickerMode(null),
-                searchPlaceholder: "Search location…"),
+            "adjust-location" => new SearchablePickerModal()
+                .Title("Adjustment Location")
+                .StaticItems(locations.Select(l => new PickerOption(l.Id, l.Name)).ToArray())
+                .SelectedId(adjustLocationId)
+                .OnSelect(opt => { if (opt is not null) setAdjustLocationId(opt.Id); })
+                .OnClose(() => setPickerMode(null))
+                .SearchPlaceholder("Search location…"),
 
             _ => new MauiReactor.BoxView().WidthRequest(0)
         };

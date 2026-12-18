@@ -3,46 +3,90 @@ using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
 using MauiReactor.Shapes;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
-public sealed class DashboardPage(AuthUserResponse user, Action<string, string?> onNavigate, bool isCompact = false) : HookComponent
+public sealed partial class DashboardPage : HookComponent
 {
+    [Inject] private readonly PosApiClient _api;
+    [Inject] private readonly PosRealtimeClient _realtime;
+    [Param] private readonly IParameter<PosAppSession> _session;
+    [Param] private readonly IParameter<BillNavigationArgs> _billArgs;
+
+    [Prop] private AuthUserResponse? _user;
+    [Prop] private Action<string, string?>? _onNavigate;
+    [Prop] private bool _isCompact;
+
     public override VisualNode Render()
     {
-        var api = Services.GetRequiredService<PosApiClient>();
-        var realtime = Services.GetRequiredService<PosRealtimeClient>();
+        var user = _user ?? _session.Value.User;
+        if (user is null)
+        {
+            return PosUi.HostPage(PosUi.LoadingBox("Loading overview…"), "Dashboard", _isCompact);
+        }
 
+        var isCompact = _isCompact || _session.Value.IsCompact;
         var (data, setData) = UseState<DashboardData?>(null);
         var (loading, setLoading) = UseState(true);
         var (error, setError) = UseState<string?>(null);
         var (activeTab, setActiveTab) = UseState("sales");
-        var (selectedBillId, setSelectedBillId) = UseState<int?>(null);
         var (refreshTick, setRefreshTick) = UseState(0);
 
         UseEffect(() =>
         {
             void RefreshOnEvent(PosSaleChangedEvent _) => setRefreshTick(refreshTick + 1);
             void RefreshOnDrawer(PosCashDrawerUpdatedEvent _) => setRefreshTick(refreshTick + 1);
-            realtime.SaleChanged += RefreshOnEvent;
-            realtime.CashDrawerUpdated += RefreshOnDrawer;
+            _realtime.SaleChanged += RefreshOnEvent;
+            _realtime.CashDrawerUpdated += RefreshOnDrawer;
             return () =>
             {
-                realtime.SaleChanged -= RefreshOnEvent;
-                realtime.CashDrawerUpdated -= RefreshOnDrawer;
+                _realtime.SaleChanged -= RefreshOnEvent;
+                _realtime.CashDrawerUpdated -= RefreshOnDrawer;
             };
         }, refreshTick);
 
         UseEffect(() =>
         {
             var cts = new CancellationTokenSource();
-            _ = LoadOverviewAsync(api, setData, setLoading, setError, cts.Token);
+            _ = LoadOverviewAsync(_api, setData, setLoading, setError, cts.Token);
             return () => cts.Cancel();
         }, refreshTick);
 
-        var currency = user.CurrencyCode;
+        void GoModule(string key, string? sub)
+        {
+            if (_onNavigate is not null)
+            {
+                _onNavigate(key, sub);
+                return;
+            }
+            _session.Set(s =>
+            {
+                if (key == "finance") s.PendingFinanceTab = sub;
+                else if (key == "admin") s.PendingAdminTab = sub;
+                else if (key == "reports") s.PendingReportKey = sub;
+            });
+            if (CurrentShell is not null)
+            {
+                _ = CurrentShell.GoToAsync($"//{key}");
+            }
+        }
 
+        void OpenBill(int billId)
+        {
+            _billArgs.Set(args =>
+            {
+                args.BillId = billId;
+                args.Currency = user.CurrencyCode;
+                args.InitialFormat = "a4";
+                args.OnVoided = _ => setRefreshTick(refreshTick + 1);
+                args.OnExchange = null;
+            });
+            _ = (CurrentShell is not null
+                ? CurrentShell.GoToAsync<BillViewerPage>()
+                : (Navigation?.PushAsync<BillViewerPage>() ?? Task.CompletedTask));
+        }
+
+        var currency = user.CurrencyCode;
         var padH = isCompact ? 14 : 20;
         var titleBlock = VStack(
             Label($"Hello, {user.Username}")
@@ -67,11 +111,11 @@ public sealed class DashboardPage(AuthUserResponse user, Action<string, string?>
         var headerActions = HStack(
             PosUi.SecondaryButton("Refresh", () => setRefreshTick(refreshTick + 1), !loading),
             user.HasPolicy(PosPolicies.MakeSales)
-                ? PosUi.PrimaryButton("+ New Sale", () => onNavigate("pos", null), bg: PosColors.Success)
+                ? PosUi.PrimaryButton("+ New Sale", () => GoModule("pos", null), bg: PosColors.Success)
                 : BoxView().WidthRequest(0)
         ).Spacing(8);
 
-        return Grid("Auto,Auto,*", "*",
+        var root = Grid("Auto,Auto,*", "*",
             (isCompact
                 ? (VisualNode)VStack(titleBlock, headerActions).Spacing(10).GridRow(0).Margin(padH, 12, padH, 8)
                 : Grid("Auto", "*,Auto",
@@ -88,18 +132,11 @@ public sealed class DashboardPage(AuthUserResponse user, Action<string, string?>
                     ? PosUi.LoadingBox("Loading today's store overview…")
                     : data is null
                         ? PosUi.EmptyCard("No overview data", "Tap Refresh to try loading store metrics again.")
-                        : RenderOverviewBody(data, currency, activeTab, setActiveTab, onNavigate, id => setSelectedBillId(id), isCompact)
-            ).GridRow(2).Margin(padH, 0, padH, isCompact ? 10 : 16),
-
-            selectedBillId.HasValue
-                ? new BillViewerModal(
-                    selectedBillId.Value,
-                    currency,
-                    () => setSelectedBillId(null),
-                    _ => setRefreshTick(refreshTick + 1),
-                    isCompact: isCompact).GridRowSpan(3)
-                : (VisualNode)BoxView().HeightRequest(0)
+                        : RenderOverviewBody(data, currency, activeTab, setActiveTab, GoModule, OpenBill, isCompact)
+            ).GridRow(2).Margin(padH, 0, padH, isCompact ? 10 : 16)
         );
+
+        return PosUi.HostPage(root, "Dashboard", isCompact);
     }
 
     private static async Task LoadOverviewAsync(

@@ -5,7 +5,6 @@ using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
 using MauiReactor.Shapes;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
@@ -14,11 +13,24 @@ public sealed record ReceivingCartLine(ItemRow Product, decimal Quantity, decima
     public decimal LineTotal => decimal.Round(Quantity * UnitCost, 2, MidpointRounding.AwayFromZero);
 }
 
-public sealed class ReceivingPage(AuthUserResponse user, bool isCompact = false) : HookComponent
+public sealed partial class ReceivingPage : HookComponent
 {
+    [Inject] private readonly PosApiClient _api;
+    [Param] private readonly IParameter<PosAppSession> _session;
+
+    [Prop] private AuthUserResponse? _user;
+    [Prop] private bool _isCompact;
+
     public override VisualNode Render()
     {
-        var api = Services.GetRequiredService<PosApiClient>();
+        var user = _user ?? _session.Value.User;
+        if (user is null)
+        {
+            return PosUi.HostPage(PosUi.LoadingBox("Loading receiving…"), "Receiving", _isCompact);
+        }
+
+        var api = _api;
+        var isCompact = _isCompact || _session.Value.IsCompact;
         var currency = user.CurrencyCode;
 
         var (options, setOptions) = UseState<ReceivingOptions?>(null);
@@ -373,7 +385,7 @@ public sealed class ReceivingPage(AuthUserResponse user, bool isCompact = false)
                 receiptPane.GridRow(2).GridColumn(1).Margin(8, 0, 16, 16)
               );
 
-        return Grid("*", "*",
+        return PosUi.HostPage(Grid("*", "*",
             workspace,
 
             completed is not null
@@ -397,7 +409,7 @@ public sealed class ReceivingPage(AuthUserResponse user, bool isCompact = false)
                 locationId, supplierId, cashLocationId, categoryId,
                 setLocationId, setSupplierId, setSupplierLabel, setSupplierBalance,
                 setCashLocationId, setCategoryId, setPage, setPickerMode, setShowCreateSupplier)
-        );
+        ), "Receiving", isCompact);
     }
 
     private static async Task LoadOptionsAsync(
@@ -967,19 +979,18 @@ public sealed class ReceivingPage(AuthUserResponse user, bool isCompact = false)
         Action<bool> setShowCreateSupplier) =>
         pickerMode switch
         {
-            "location" => new SearchablePickerModal(
-                "Destination Stock Location",
-                (options?.Locations ?? []).Select(l => new PickerOption(l.Id, l.Name)).ToArray(),
-                locationId,
-                opt => { if (opt is not null) { setLocationId(opt.Id); setPage(1); } },
-                () => setPickerMode(null),
-                searchPlaceholder: "Search stock location…"),
+            "location" => new SearchablePickerModal()
+                .Title("Destination Stock Location")
+                .StaticItems((options?.Locations ?? []).Select(l => new PickerOption(l.Id, l.Name)).ToArray())
+                .SelectedId(locationId)
+                .OnSelect(opt => { if (opt is not null) { setLocationId(opt.Id); setPage(1); } })
+                .OnClose(() => setPickerMode(null))
+                .SearchPlaceholder("Search stock location…"),
 
-            "supplier" => new SearchablePickerModal(
-                "Select Supplier",
-                [],
-                supplierId,
-                opt =>
+            "supplier" => new SearchablePickerModal()
+                .Title("Select Supplier")
+                .SelectedId(supplierId)
+                .OnSelect(opt =>
                 {
                     if (opt is not null)
                     {
@@ -989,36 +1000,36 @@ public sealed class ReceivingPage(AuthUserResponse user, bool isCompact = false)
                         setSupplierBalance(found?.Balance ?? 0m);
                         setPage(1);
                     }
-                },
-                () => setPickerMode(null),
-                searchPlaceholder: "Search supplier name or phone…",
-                loadPageAsync: (q, p, s, ct) => LoadSuppliersPickerPageAsync(api, currency, q, p, s, ct),
-                createButtonLabel: "+ New",
-                onCreateRequested: () => { setPickerMode(null); setShowCreateSupplier(true); }),
+                })
+                .OnClose(() => setPickerMode(null))
+                .SearchPlaceholder("Search supplier name or phone…")
+                .LoadPageAsync((q, p, s, ct) => LoadSuppliersPickerPageAsync(api, currency, q, p, s, ct))
+                .CreateButtonLabel("+ New")
+                .OnCreateRequested(() => { setPickerMode(null); setShowCreateSupplier(true); }),
 
-            "drawer" => new SearchablePickerModal(
-                "Paying Cash Drawer",
-                drawers.Select(d => new PickerOption(
+            "drawer" => new SearchablePickerModal()
+                .Title("Paying Cash Drawer")
+                .StaticItems(drawers.Select(d => new PickerOption(
                     d.Id,
                     d.Name,
                     d.LastCountedAt is not null ? $"Last count: {d.LastCountedAt.Value.LocalDateTime:dd MMM HH:mm}" : "Continuous drawer",
                     PosFormat.Money(d.Balance, currency),
                     PosColors.SuccessSoft,
-                    PosColors.SuccessText)).ToArray(),
-                cashLocationId,
-                opt => { if (opt is not null) setCashLocationId(opt.Id); },
-                () => setPickerMode(null),
-                searchPlaceholder: "Search drawer location…"),
+                    PosColors.SuccessText)).ToArray())
+                .SelectedId(cashLocationId)
+                .OnSelect(opt => { if (opt is not null) setCashLocationId(opt.Id); })
+                .OnClose(() => setPickerMode(null))
+                .SearchPlaceholder("Search drawer location…"),
 
-            "category" => new SearchablePickerModal(
-                "Filter Items by Category",
-                categories.Select(c => new PickerOption(c.Id, c.Name)).ToArray(),
-                categoryId,
-                opt => { setCategoryId(opt?.Id); setPage(1); },
-                () => setPickerMode(null),
-                allowClear: true,
-                clearLabel: "All Categories",
-                searchPlaceholder: "Search category…"),
+            "category" => new SearchablePickerModal()
+                .Title("Filter Items by Category")
+                .StaticItems(categories.Select(c => new PickerOption(c.Id, c.Name)).ToArray())
+                .SelectedId(categoryId)
+                .OnSelect(opt => { setCategoryId(opt?.Id); setPage(1); })
+                .OnClose(() => setPickerMode(null))
+                .AllowClear(true)
+                .ClearLabel("All Categories")
+                .SearchPlaceholder("Search category…"),
 
             _ => new MauiReactor.BoxView().WidthRequest(0)
         };

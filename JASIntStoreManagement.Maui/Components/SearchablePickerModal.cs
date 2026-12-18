@@ -3,44 +3,45 @@ using JASIntStoreManagement.Maui.Resources.Styles;
 
 namespace JASIntStoreManagement.Maui.Components;
 
-public sealed class SearchablePickerModal(
-    string title,
-    IReadOnlyList<PickerOption> staticItems,
-    int? selectedId,
-    Action<PickerOption?> onSelect,
-    Action onClose,
-    bool allowClear = false,
-    string clearLabel = "All / None",
-    string searchPlaceholder = "Search by name, phone, or code…",
-    Func<string, int, int, CancellationToken, Task<PagedResult<PickerOption>>>? loadPageAsync = null,
-    string? createButtonLabel = null,
-    Action? onCreateRequested = null,
-    int pageSize = 12) : HookComponent
+public sealed partial class SearchablePickerModal : HookComponent
 {
+    [Prop] private string _title = "Select Option";
+    [Prop] private IReadOnlyList<PickerOption> _staticItems = [];
+    [Prop] private int? _selectedId;
+    [Prop] private Action<PickerOption?>? _onSelect;
+    [Prop] private Action? _onClose;
+    [Prop] private bool _allowClear;
+    [Prop] private string _clearLabel = "All / None";
+    [Prop] private string _searchPlaceholder = "Search by name, phone, or code…";
+    [Prop] private Func<string, int, int, CancellationToken, Task<PagedResult<PickerOption>>>? _loadPageAsync;
+    [Prop] private string? _createButtonLabel;
+    [Prop] private Action? _onCreateRequested;
+    [Prop] private int _pageSize = 12;
+
     public override VisualNode Render()
     {
         var (search, setSearch) = UseState("");
         var (page, setPage) = UseState(1);
-        var (loading, setLoading) = UseState(loadPageAsync is not null);
+        var (loading, setLoading) = UseState(_loadPageAsync is not null);
         var (error, setError) = UseState<string?>(null);
         var (pagedResult, setPagedResult) = UseState<PagedResult<PickerOption>?>(null);
 
-        var (staticSlice, setStaticSlice) = UseState<(IReadOnlyList<PickerOption> Items, int Total)>((staticItems.Take(pageSize).ToArray(), staticItems.Count));
+        var (staticSlice, setStaticSlice) = UseState<(IReadOnlyList<PickerOption> Items, int Total)>((_staticItems.Take(_pageSize).ToArray(), _staticItems.Count));
 
         UseEffect(() =>
         {
-            if (loadPageAsync is null)
+            if (_loadPageAsync is null)
             {
                 var cts = new CancellationTokenSource();
-                _ = FilterStaticAsync(staticItems, search, page, pageSize, setStaticSlice, cts.Token);
+                _ = FilterStaticAsync(_staticItems, search, page, _pageSize, setStaticSlice, cts.Token);
                 return () => cts.Cancel();
             }
             var remoteCts = new CancellationTokenSource();
-            _ = FetchPageAsync(loadPageAsync, search, page, pageSize, setPagedResult, setLoading, setError, remoteCts.Token);
+            _ = FetchPageAsync(_loadPageAsync, search, page, _pageSize, setPagedResult, setLoading, setError, remoteCts.Token);
             return () => remoteCts.Cancel();
-        }, search, page, loadPageAsync is not null, staticItems.Count);
+        }, search, page, _loadPageAsync is not null, _staticItems.Count);
 
-        var (visibleItems, totalCount) = loadPageAsync is not null
+        var (visibleItems, totalCount) = _loadPageAsync is not null
             ? (pagedResult?.Items ?? [], pagedResult?.Pagination.Total ?? 0)
             : staticSlice;
 
@@ -51,19 +52,19 @@ public sealed class SearchablePickerModal(
                     {
                         setSearch(v);
                         setPage(1);
-                    }, searchPlaceholder).GridColumn(0),
+                    }, _searchPlaceholder).GridColumn(0),
 
-                    !string.IsNullOrWhiteSpace(createButtonLabel) && onCreateRequested is not null
-                        ? PosUi.PrimaryButton(createButtonLabel, onCreateRequested, bg: PosColors.Success)
+                    !string.IsNullOrWhiteSpace(_createButtonLabel) && _onCreateRequested is not null
+                        ? PosUi.PrimaryButton(_createButtonLabel, _onCreateRequested, bg: PosColors.Success)
                             .GridColumn(1).Margin(8, 0, 0, 0)
                         : BoxView().WidthRequest(0).GridColumn(1)
                 ),
 
-                allowClear
-                    ? PosUi.ChipButton(clearLabel, selectedId is null, () =>
+                _allowClear
+                    ? PosUi.ChipButton(_clearLabel, _selectedId is null, () =>
                     {
-                        onSelect(null);
-                        onClose();
+                        _onSelect?.Invoke(null);
+                        _onClose?.Invoke();
                     }).HStart()
                     : BoxView().HeightRequest(0),
 
@@ -76,15 +77,15 @@ public sealed class SearchablePickerModal(
                     : visibleItems.Count == 0
                         ? PosUi.EmptyCard("No matching options", "Try another search keyword or create a new entry.")
                         : VStack(
-                            visibleItems.Select(opt => RenderOptionRow(opt, selectedId == opt.Id)).ToArray()
+                            visibleItems.Select(opt => RenderOptionRow(opt, _selectedId == opt.Id)).ToArray()
                           ).Spacing(8),
 
-                totalCount > pageSize
-                    ? PosUi.PaginationBar(page, pageSize, totalCount, setPage)
+                totalCount > _pageSize
+                    ? PosUi.PaginationBar(page, _pageSize, totalCount, setPage)
                     : BoxView().HeightRequest(0)
             ).Spacing(10),
-            onClose,
-            title: title);
+            () => _onClose?.Invoke(),
+            title: _title);
     }
 
     private VisualNode RenderOptionRow(PickerOption opt, bool isSelected) =>
@@ -116,8 +117,8 @@ public sealed class SearchablePickerModal(
             ),
             () =>
             {
-                onSelect(opt);
-                onClose();
+                _onSelect?.Invoke(opt);
+                _onClose?.Invoke();
             },
             padding: new Thickness(12, 10),
             background: isSelected ? PosColors.PrimarySoft : PosColors.Surface,

@@ -5,7 +5,6 @@ using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
 using MauiReactor.Shapes;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
@@ -37,13 +36,29 @@ public sealed record PosHeldTab(
     string TrackingNumber,
     int? OriginalSaleId);
 
-public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : HookComponent
+public sealed partial class PosPage : HookComponent
 {
+    [Inject] private readonly PosApiClient _api;
+    [Inject] private readonly PosRealtimeClient _realtime;
+    [Inject] private readonly ReceiptPrintService _printService;
+    [Param] private readonly IParameter<PosAppSession> _session;
+    [Param] private readonly IParameter<BillNavigationArgs> _billArgs;
+
+    [Prop] private AuthUserResponse? _user;
+    [Prop] private bool _isCompact;
+
     public override VisualNode Render()
     {
-        var api = Services.GetRequiredService<PosApiClient>();
-        var realtime = Services.GetRequiredService<PosRealtimeClient>();
-        var printService = Services.GetRequiredService<ReceiptPrintService>();
+        var user = _user ?? _session.Value.User;
+        if (user is null)
+        {
+            return PosUi.HostPage(PosUi.LoadingBox("Loading POS register…"), "POS Register", _isCompact);
+        }
+
+        var api = _api;
+        var realtime = _realtime;
+        var printService = _printService;
+        var isCompact = _isCompact || _session.Value.IsCompact;
         var currency = user.CurrencyCode;
 
         var (options, setOptions) = UseState<SalesOptions?>(null);
@@ -92,7 +107,6 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
         var (catalogTick, setCatalogTick) = UseState(0);
 
         // Modals
-        var (completedBill, setCompletedBill) = UseState<SaleBill?>(null);
         var (receiptWidthMm, setReceiptWidthMm) = UseState(80);
         var (receiptText, setReceiptText) = UseState<string?>(null);
         var (receiptLoading, setReceiptLoading) = UseState(false);
@@ -171,7 +185,6 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
                             }, setNotice, setError);
                         break;
                     case PosShortcutAction.Escape:
-                        setCompletedBill(null);
                         setEditingLine(null);
                         setShowCustomerModal(false);
                         setShowDraftsModal(false);
@@ -285,6 +298,28 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
             newSize => { setPageSize(newSize); setPage(1); },
             p => AddProductToCart(p, updateCart, setError));
 
+        void OpenBillPage(SaleBill? bill)
+        {
+            if (bill is null) return;
+            _billArgs.Set(args =>
+            {
+                args.BillId = bill.Id;
+                args.Currency = currency;
+                args.InitialFormat = "a4";
+                args.OnVoided = _ =>
+                {
+                    setOptionsTick(optionsTick + 1);
+                    setCatalogTick(catalogTick + 1);
+                };
+                args.OnExchange = b => StartExchangeFromBill(
+                    b, options, setOriginalSaleId, setCustomerId, setCustomerSummary,
+                    updateCart, _ => { }, setNotice);
+            });
+            _ = (CurrentShell is not null
+                ? CurrentShell.GoToAsync<BillViewerPage>()
+                : (Navigation?.PushAsync<BillViewerPage>() ?? Task.CompletedTask));
+        }
+
         var checkoutRegister = RenderCheckoutRegister(
             user, currency, customerId, customerName, customerBal,
             cart, subtotal, discount, discountText, discountPercent,
@@ -315,12 +350,12 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
                 api, user, options, requestId, locationId, customerId, cart, discount, tendered,
                 payments, notes, requiresDelivery, deliveryCharge, deliveryCourier, trackingNumber,
                 originalSaleId, complete: false, submitting, optionsTick, currency,
-                setSubmitting, setError, setNotice, setCompletedBill, setOptionsTick, setCatalogTick, catalogTick, resetSale),
+                setSubmitting, setError, setNotice, OpenBillPage, setOptionsTick, setCatalogTick, catalogTick, resetSale),
             () => _ = SubmitSaleAsync(
                 api, user, options, requestId, locationId, customerId, cart, discount, tendered,
                 payments, notes, requiresDelivery, deliveryCharge, deliveryCourier, trackingNumber,
                 originalSaleId, complete: true, submitting, optionsTick, currency,
-                setSubmitting, setError, setNotice, setCompletedBill, setOptionsTick, setCatalogTick, catalogTick, resetSale),
+                setSubmitting, setError, setNotice, OpenBillPage, setOptionsTick, setCatalogTick, catalogTick, resetSale),
             resetSale);
 
         var pad = isCompact ? 10 : 16;
@@ -338,7 +373,7 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
                 .GridRow(2)
                 .Margin(pad, 0, pad, 12);
 
-        return Grid("Auto,Auto,*", "*",
+        return PosUi.HostPage(Grid("Auto,Auto,*", "*",
             topBar.GridRow(0).Margin(pad, isCompact ? 8 : 12, pad, 6),
 
             (error is not null || notice is not null)
@@ -366,28 +401,11 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
                     .GridRowSpan(3)
                 : (VisualNode)BoxView().HeightRequest(0),
 
-            // Completed Bill / Server Invoice Modal
-            completedBill is not null
-                ? new BillViewerModal(
-                    completedBill.Id,
-                    currency,
-                    () => setCompletedBill(null),
-                    _ =>
-                    {
-                        setOptionsTick(optionsTick + 1);
-                        setCatalogTick(catalogTick + 1);
-                    },
-                    bill => StartExchangeFromBill(
-                        bill, options, setOriginalSaleId, setCustomerId, setCustomerSummary,
-                        updateCart, setCompletedBill, setNotice),
-                    isCompact).GridRowSpan(3)
-                : (VisualNode)BoxView().HeightRequest(0),
-
             // Receipt Lookup Modal
             showReceiptLookupModal
                 ? RenderReceiptLookupModal(
                     receiptLookupText, lookingUpReceipt, setReceiptLookupText,
-                    () => _ = LookupReceiptAsync(api, receiptLookupText, lookingUpReceipt, setLookingUpReceipt, setError, setShowReceiptLookupModal, setReceiptLookupText, setCompletedBill),
+                    () => _ = LookupReceiptAsync(api, receiptLookupText, lookingUpReceipt, setLookingUpReceipt, setError, setShowReceiptLookupModal, setReceiptLookupText, OpenBillPage),
                     () => setShowReceiptLookupModal(false), isCompact)
                     .GridRowSpan(3)
                 : (VisualNode)BoxView().HeightRequest(0),
@@ -425,7 +443,7 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
                 s => { setSortBy(s); setPage(1); },
                 () => setPickerMode(null), isCompact)
                 .GridRowSpan(3)
-        );
+        ), "POS Register", isCompact);
     }
 
     // ── Top Bar ───────────────────────────────────────────────────────────────
@@ -1252,37 +1270,44 @@ public sealed class PosPage(AuthUserResponse user, bool isCompact = false) : Hoo
         if (mode is null) return new MauiReactor.BoxView().HeightRequest(0);
         return mode switch
         {
-            "location" => new SearchablePickerModal(
-                "Select Selling Location",
-                (options?.Locations ?? []).Select(l => new PickerOption(
+            "location" => new SearchablePickerModal()
+                .Title("Select Selling Location")
+                .StaticItems((options?.Locations ?? []).Select(l => new PickerOption(
                     l.Id, l.Name,
                     "Continuous Cash Drawer",
                     "Active",
                     PosColors.SuccessSoft,
-                    PosColors.SuccessText)).ToArray(),
-                locationId, opt => { if (opt is not null) onLocationSelected(opt.Id); }, onClose),
-            "customer" => new SearchablePickerModal(
-                "Select Customer", [], customerId, opt => onCustomerSelected(opt?.Id, opt), onClose,
-                allowClear: true,
-                clearLabel: "Walk-in Customer",
-                loadPageAsync: (q, p, s, ct) => LoadCustomersPickerPageAsync(api, currency, q, p, s, ct)),
-            "category" => new SearchablePickerModal(
-                "Filter Category",
-                categories.Select(c => new PickerOption(c.Id, c.Name)).ToArray(),
-                categoryId, opt => onCategorySelected(opt?.Id), onClose,
-                allowClear: true,
-                clearLabel: "All Categories"),
-            "sort" => new SearchablePickerModal(
-                "Sort Catalog",
-                [
+                    PosColors.SuccessText)).ToArray())
+                .SelectedId(locationId)
+                .OnSelect(opt => { if (opt is not null) onLocationSelected(opt.Id); })
+                .OnClose(onClose),
+            "customer" => new SearchablePickerModal()
+                .Title("Select Customer")
+                .SelectedId(customerId)
+                .OnSelect(opt => onCustomerSelected(opt?.Id, opt))
+                .OnClose(onClose)
+                .AllowClear(true)
+                .ClearLabel("Walk-in Customer")
+                .LoadPageAsync((q, p, s, ct) => LoadCustomersPickerPageAsync(api, currency, q, p, s, ct)),
+            "category" => new SearchablePickerModal()
+                .Title("Filter Category")
+                .StaticItems(categories.Select(c => new PickerOption(c.Id, c.Name)).ToArray())
+                .SelectedId(categoryId)
+                .OnSelect(opt => onCategorySelected(opt?.Id))
+                .OnClose(onClose)
+                .AllowClear(true)
+                .ClearLabel("All Categories"),
+            "sort" => new SearchablePickerModal()
+                .Title("Sort Catalog")
+                .StaticItems([
                     new PickerOption(1, "Name (A–Z)", "Alphabetical"),
                     new PickerOption(2, "Price (Low → High)", "Cheapest first"),
                     new PickerOption(3, "Price (High → Low)", "Premium first"),
                     new PickerOption(4, "Stock (High → Low)", "Best availability")
-                ],
-                sortBy switch { "price_asc" => 2, "price_desc" => 3, "stock_desc" => 4, _ => 1 },
-                opt => onSortSelected(opt?.Id switch { 2 => "price_asc", 3 => "price_desc", 4 => "stock_desc", _ => "name" }),
-                onClose),
+                ])
+                .SelectedId(sortBy switch { "price_asc" => 2, "price_desc" => 3, "stock_desc" => 4, _ => 1 })
+                .OnSelect(opt => onSortSelected(opt?.Id switch { 2 => "price_asc", 3 => "price_desc", 4 => "stock_desc", _ => "name" }))
+                .OnClose(onClose),
             _ => new MauiReactor.BoxView().HeightRequest(0)
         };
     }

@@ -11,6 +11,15 @@ public static class PosUi
     private static readonly ConditionalWeakTable<MauiControls.VisualElement, string> s_contextMenuKey = new();
     private static readonly object s_marker = new();
 
+    public static MauiReactor.ContentPage HostPage(VisualNode content, string title, bool isCompact, bool showNavBarOnDesktop = false)
+    {
+        var page = new MauiReactor.ContentPage(content)
+            .Title(title)
+            .BackgroundColor(PosColors.Background);
+        page.SetProperty(MauiControls.Shell.NavBarIsVisibleProperty, isCompact || showNavBarOnDesktop);
+        return page;
+    }
+
     public static MauiReactor.Border Card(
         VisualNode child,
         Thickness? padding = null,

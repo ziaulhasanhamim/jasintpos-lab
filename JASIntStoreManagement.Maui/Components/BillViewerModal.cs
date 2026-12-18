@@ -2,25 +2,26 @@ using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
 using MauiReactor.Shapes;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace JASIntStoreManagement.Maui.Components;
 
-public sealed class BillViewerModal(
-    int billId,
-    string currency,
-    Action onClose,
-    Action<SaleBill>? onVoided = null,
-    Action<SaleBill>? onExchange = null,
-    bool isCompact = false,
-    string initialFormat = "a4") : HookComponent
+public sealed partial class BillViewerModal : HookComponent
 {
+    [Inject] private readonly PosApiClient _api;
+    [Inject] private readonly ReceiptPrintService _printService;
+
+    [Prop] private int _billId;
+    [Prop] private string _currency = "BDT";
+    [Prop] private Action? _onClose;
+    [Prop] private Action<SaleBill>? _onVoided;
+    [Prop] private Action<SaleBill>? _onExchange;
+    [Prop] private bool _isCompact;
+    [Prop] private string _initialFormat = "a4";
+    [Prop] private bool _embeddedInPage;
+
     public override VisualNode Render()
     {
-        var api = Services.GetRequiredService<PosApiClient>();
-        var printService = Services.GetRequiredService<ReceiptPrintService>();
-
-        var (format, setFormat) = UseState(string.IsNullOrWhiteSpace(initialFormat) ? "a4" : initialFormat);
+        var (format, setFormat) = UseState(string.IsNullOrWhiteSpace(_initialFormat) ? "a4" : _initialFormat);
         var (bill, setBill) = UseState<SaleBill?>(null);
         var (pdfPath, setPdfPath) = UseState<string?>(null);
         var (androidPages, setAndroidPages) = UseState<IReadOnlyList<string>>([]);
@@ -36,13 +37,13 @@ public sealed class BillViewerModal(
         {
             var cts = new CancellationTokenSource();
             _ = LoadBillDataAsync(
-                api, printService, billId, format,
+                _api, _printService, _billId, format,
                 setBill, setPdfPath, setAndroidPages, setThermalText,
                 setLoading, setError, cts.Token);
             return () => cts.Cancel();
-        }, billId, format, reloadTick);
+        }, _billId, format, reloadTick);
 
-        var title = bill is not null ? $"Invoice #{bill.Id} ({bill.Number})" : $"Invoice #{billId}";
+        var title = bill is not null ? $"Invoice #{bill.Id} ({bill.Number})" : $"Invoice #{_billId}";
 
         var controls = ScrollView(
             HStack(
@@ -74,14 +75,14 @@ public sealed class BillViewerModal(
                     .BackgroundColor(Colors.White));
                 }
 
-                preview = ScrollView(pagesStack).HeightRequest(isCompact ? 340 : 440);
+                preview = ScrollView(pagesStack).HeightRequest(_embeddedInPage ? (_isCompact ? 420 : 560) : (_isCompact ? 340 : 440));
             }
             else
             {
                 preview = Border(
                     new MauiReactor.WebView()
                         .Source(new MauiControls.UrlWebViewSource { Url = new Uri(pdfPath).AbsoluteUri })
-                        .HeightRequest(isCompact ? 360 : 460)
+                        .HeightRequest(_embeddedInPage ? (_isCompact ? 420 : 560) : (_isCompact ? 360 : 460))
                 )
                 .StrokeShape(new RoundRectangle().CornerRadius(10))
                 .Stroke(PosColors.Border)
@@ -97,7 +98,7 @@ public sealed class BillViewerModal(
                         .FontFamily("Courier")
                         .FontSize(12)
                         .TextColor(PosColors.TextPrimary)
-                ).HeightRequest(isCompact ? 320 : 400)
+                ).HeightRequest(_isCompact ? 320 : 440)
             )
             .StrokeShape(new RoundRectangle().CornerRadius(10))
             .Stroke(PosColors.Border)
@@ -112,16 +113,16 @@ public sealed class BillViewerModal(
 
         var canPrintOrShare = !loading && bill is not null && !bill.IsVoided;
         var actionRow = FlexLayout(
-            PosUi.PrimaryButton("Print PDF", () => _ = PrintPdfAsync(printService, billId, bill?.Number ?? $"INV-{billId}", format, pdfPath, setError, setNotice), canPrintOrShare)
+            PosUi.PrimaryButton("Print PDF", () => _ = PrintPdfAsync(_printService, _billId, bill?.Number ?? $"INV-{_billId}", format, pdfPath, setError, setNotice), canPrintOrShare)
                 .Margin(0, 0, 6, 6),
-            PosUi.SecondaryButton("Open PDF", () => _ = OpenPdfAsync(printService, billId, bill?.Number ?? $"INV-{billId}", format, pdfPath, setError, setNotice), !loading && bill is not null)
+            PosUi.SecondaryButton("Open PDF", () => _ = OpenPdfAsync(_printService, _billId, bill?.Number ?? $"INV-{_billId}", format, pdfPath, setError, setNotice), !loading && bill is not null)
                 .Margin(0, 0, 6, 6),
-            PosUi.SecondaryButton("Share PDF", () => _ = ShareAsync(printService, billId, bill?.Number ?? $"INV-{billId}", format, pdfPath, setError), bill is not null)
+            PosUi.SecondaryButton("Share PDF", () => _ = ShareAsync(_printService, _billId, bill?.Number ?? $"INV-{_billId}", format, pdfPath, setError), bill is not null)
                 .Margin(0, 0, 6, 6),
-            PosUi.SecondaryButton("Copy Text", () => _ = CopyTextAsync(printService, billId, setNotice, setError), bill is not null)
+            PosUi.SecondaryButton("Copy Text", () => _ = CopyTextAsync(_printService, _billId, setNotice, setError), bill is not null)
                 .Margin(0, 0, 6, 6),
-            onExchange is not null && bill is not null && !bill.IsVoided
-                ? PosUi.SecondaryButton("Exchange / Return", () => onExchange(bill)).Margin(0, 0, 6, 6)
+            _onExchange is not null && bill is not null && !bill.IsVoided
+                ? PosUi.SecondaryButton("Exchange / Return", () => _onExchange(bill)).Margin(0, 0, 6, 6)
                 : BoxView().WidthRequest(0)
         ).Wrap(Microsoft.Maui.Layouts.FlexWrap.Wrap);
 
@@ -137,13 +138,28 @@ public sealed class BillViewerModal(
         {
             body.Add(PosUi.Card(new VStack
             {
-                Label($"Void Invoice ({PosFormat.Money(bill.Total, currency)})").FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.DangerText),
+                Label($"Void Invoice ({PosFormat.Money(bill.Total, _currency)})").FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.DangerText),
                 PosUi.InputField("Void Reason", voidReason, setVoidReason, "Enter reason (e.g. customer cancelled)"),
-                PosUi.PrimaryButton(busy ? "Voiding…" : "Void Invoice", () => _ = VoidBillAsync(api, bill, voidReason, setBusy, setError, setNotice, setVoidReason, setBill, onVoided, setReloadTick, reloadTick), !busy, PosColors.Danger)
+                PosUi.PrimaryButton(busy ? "Voiding…" : "Void Invoice", () => _ = VoidBillAsync(_api, bill, voidReason, setBusy, setError, setNotice, setVoidReason, setBill, _onVoided, setReloadTick, reloadTick), !busy, PosColors.Danger)
             }.Spacing(8), padding: new Thickness(12), background: PosColors.DangerSoft, stroke: PosColors.DangerBorder));
         }
 
-        return PosUi.ModalOverlay(body, onClose, title, isCompact, maxWidth: isCompact ? 580 : 900);
+        if (_embeddedInPage)
+        {
+            return ScrollView(
+                VStack(
+                    Grid("Auto", "*,Auto",
+                        Label(title).FontSize(_isCompact ? 18 : 22).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary).VCenter().GridColumn(0),
+                        _onClose is not null
+                            ? PosUi.SecondaryButton("← Back", _onClose).GridColumn(1)
+                            : BoxView().WidthRequest(0).GridColumn(1)
+                    ),
+                    body
+                ).Spacing(12).Padding(_isCompact ? 14 : 22)
+            );
+        }
+
+        return PosUi.ModalOverlay(body, () => _onClose?.Invoke(), title, _isCompact, maxWidth: _isCompact ? 580 : 900);
     }
 
     private static async Task LoadBillDataAsync(

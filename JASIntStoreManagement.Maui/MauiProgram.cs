@@ -2,7 +2,9 @@ using JASIntStoreManagement.Maui.Helpers;
 using JASIntStoreManagement.Maui.Pages;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
+using MauiReactor.HotReload;
 using Microsoft.Extensions.Logging;
+using Microsoft.Maui.Handlers;
 
 namespace JASIntStoreManagement.Maui;
 
@@ -19,14 +21,19 @@ public static class MauiProgram
             unhandledExceptionAction: e =>
             {
                 System.Diagnostics.Debug.WriteLine(e.ExceptionObject);
-            });
+            })
+#if DEBUG
+            .UseMauiReactorHotReload();
+#endif
 
         builder.Services.AddSingleton<PosApiClient>();
         builder.Services.AddSingleton<PosRealtimeClient>();
         builder.Services.AddSingleton<ReceiptPrintService>();
 
+        MauiReactor.Routing.RegisterRoute<BillViewerPage>();
+
 #if MACCATALYST
-        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping("HandCursor", (handler, _) =>
+        ButtonHandler.Mapper.AppendToMapping("HandCursor", (handler, _) =>
         {
             if (handler.PlatformView is UIKit.UIView nativeView)
             {
@@ -44,10 +51,10 @@ public static class MauiProgram
                 nativeView.AddGestureRecognizer(hover);
             }
         });
-        Microsoft.Maui.Handlers.WebViewHandler.Mapper.AppendToMapping("LocalPdfAccess", (handler, view) =>
+        WebViewHandler.Mapper.AppendToMapping("LocalPdfAccess", (handler, view) =>
         {
             if (handler.PlatformView is WebKit.WKWebView wk &&
-                view.Source is Microsoft.Maui.Controls.UrlWebViewSource urlSource &&
+                view.Source is UrlWebViewSource urlSource &&
                 !string.IsNullOrWhiteSpace(urlSource.Url) &&
                 urlSource.Url.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
             {
@@ -60,10 +67,10 @@ public static class MauiProgram
             }
         });
 #elif IOS
-        Microsoft.Maui.Handlers.WebViewHandler.Mapper.AppendToMapping("LocalPdfAccess", (handler, view) =>
+        WebViewHandler.Mapper.AppendToMapping("LocalPdfAccess", (handler, view) =>
         {
             if (handler.PlatformView is WebKit.WKWebView wk &&
-                view.Source is Microsoft.Maui.Controls.UrlWebViewSource urlSource &&
+                view.Source is UrlWebViewSource urlSource &&
                 !string.IsNullOrWhiteSpace(urlSource.Url) &&
                 urlSource.Url.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
             {
@@ -76,7 +83,7 @@ public static class MauiProgram
             }
         });
 #elif WINDOWS
-        Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping("HandCursor", (handler, _) =>
+        ButtonHandler.Mapper.AppendToMapping("HandCursor", (handler, _) =>
         {
             CursorHelper.ApplyWindowsHandCursor(handler.PlatformView);
         });

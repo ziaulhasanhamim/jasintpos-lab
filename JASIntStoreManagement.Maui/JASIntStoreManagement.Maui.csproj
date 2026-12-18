@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup Condition="'$(TargetFrameworks)' == ''">
-		<TargetFrameworks>net11.0</TargetFrameworks>
 		<TargetFrameworks Condition="'$(IncludeMacCatalyst)' == 'true' or $([MSBuild]::IsOSPlatform('osx'))">$(TargetFrameworks);net11.0-maccatalyst</TargetFrameworks>
 		<TargetFrameworks Condition="'$(IncludeAndroid)' == 'true' or Exists('/usr/local/share/dotnet/packs/Microsoft.Android.Sdk.Darwin') or Exists('/usr/local/share/dotnet/packs/Microsoft.Android.Sdk.Linux') or Exists('/usr/share/dotnet/packs/Microsoft.Android.Sdk.Linux') or Exists('$(HOME)/.dotnet/packs/Microsoft.Android.Sdk.Linux')">$(TargetFrameworks);net11.0-android</TargetFrameworks>
 		<TargetFrameworks Condition="'$(IncludeIos)' == 'true' or Exists('/usr/local/share/dotnet/packs/Microsoft.iOS.Sdk.net11') or Exists('/usr/local/share/dotnet/packs/Microsoft.iOS.Sdk')">$(TargetFrameworks);net11.0-ios</TargetFrameworks>
 		<TargetFrameworks Condition="'$(IncludeWindows)' == 'true' or $([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net11.0-windows10.0.19041.0</TargetFrameworks>
+		<TargetFrameworks Condition="'$(TargetFrameworks)' == ''">net11.0</TargetFrameworks>
 	</PropertyGroup>
 	<PropertyGroup>
 
@@ -34,6 +34,9 @@
 
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">17.0</SupportedOSPlatformVersion>
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">17.0</SupportedOSPlatformVersion>
+		<RuntimeIdentifier Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' and '$(RuntimeIdentifier)' == '' and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">maccatalyst-arm64</RuntimeIdentifier>
+		<ValidateXcodeVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' and '$(ValidateXcodeVersion)' == ''">false</ValidateXcodeVersion>
+		<Registrar Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' and '$(Registrar)' == ''">dynamic</Registrar>
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
 		<TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
@@ -66,6 +69,10 @@
 		<PackageReference Include="Microsoft.Maui.Controls" Version="11.0.10" />
 		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.0" />
 		<PackageReference Include="Reactor.Maui" Version="5.0.0-beta.2" />
+	</ItemGroup>
+
+	<ItemGroup Condition="'$(Configuration)'=='Debug'">
+		<PackageReference Include="Reactor.Maui.HotReload" Version="5.0.0-beta.2" />
 	</ItemGroup>
 
 </Project>
