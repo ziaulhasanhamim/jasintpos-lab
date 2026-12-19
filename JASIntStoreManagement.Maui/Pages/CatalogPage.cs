@@ -357,49 +357,52 @@ public sealed partial class CatalogPage : HookComponent
                     ).Spacing(6).Padding(0, 2)
                 ).Orientation(ScrollOrientation.Horizontal).GridRow(4).Margin(padH, 0, padH, 8),
 
-                ScrollView(
-                    catalogTab switch
-                    {
-                        "categories" => RenderCategoriesTab(categories, newCategoryName, canManage, setNewCategoryName,
-                            () => _ = CreateCategoryAsync(api, newCategoryName, setNewCategoryName, setCategories, setError, setNotice)),
-                        "attributes" => RenderAttributesTab(attributes, newAttrName, canManage, setNewAttrName,
-                            () => _ = CreateAttributeAsync(api, newAttrName, setNewAttrName, setAttributes, setError, setNotice)),
-                        "bulk" => RenderBulkEditTab(items, selectedIds, categories, suppliers, bulkCatId, bulkSupId,
-                            labelSize, labelCopies, printingLabels,
-                            id =>
-                            {
-                                var next = new HashSet<int>(selectedIds);
-                                if (!next.Add(id)) next.Remove(id);
-                                setSelectedIds(next);
-                            },
-                            () => setSelectedIds(items.Select(i => i.Id).ToHashSet()),
-                            () => setSelectedIds([]),
-                            setBulkCatId, setBulkSupId, setLabelSize, setLabelCopies,
-                            () => _ = ApplyBulkEditAsync(api, selectedIds, bulkCatId, bulkSupId, setSelectedIds, setReloadTick, reloadTick, setError, setNotice),
-                            action => _ = PrintBarcodeLabelsAsync(printService, selectedIds, labelCopies, labelSize, action, setPrintingLabels, setError, setNotice)),
-                        "import" => RenderImportTab(importJobs, importFileName, importJson, importNotes, extraLoading,
-                            setImportFileName, setImportJson, setImportNotes,
-                            () => _ = PickImportFileAsync(setImportFileName, setImportJson, setError),
-                            () => _ = EnqueueImportAsync(api, importFileName, importJson, importNotes, setImportJson, setImportNotes, setImportJobs, setExtraLoading, setError, setNotice),
-                            () => _ = LoadImportsAsync(api, setImportJobs, setExtraLoading, setError, CancellationToken.None)),
-                        "intelligence" => RenderIntelligenceTab(intelData, extraLoading, currency,
-                            () => _ = LoadIntelligenceAsync(api, selectedLocationId, setIntelData, setExtraLoading, setError, CancellationToken.None, true)),
-                        "valuation" => RenderValuationTab(valData, extraLoading, currency),
-                        _ => loading && items.Count == 0
-                            ? PosUi.LoadingBox("Loading catalog items…")
-                            : items.Count == 0
-                                ? PosUi.EmptyCard("No matching items", "Try clearing filters or selecting All Locations.")
-                                : VStack(
-                                    items.Select(item => RenderItemRow(item, currency, isCompact, () =>
-                                        _ = OpenDetailAsync(
-                                            api, item, selectedLocationId, locations, adjustLocationId,
-                                            setDetailPreview, setDetail, setDetailMode, setDetailLoading, setDetailModalOpen,
-                                            setEditName, setEditBarcode, setEditPrice, setEditCost, setEditReorder, setEditDescription,
-                                            setEditCategoryId, setEditSupplierId, setEditSupplierLabel,
-                                            setAdjustLocationId, setAdjustQtyText, setAdjustNotes, setError))).ToArray()
-                                  ).Spacing(8).Padding(0, 0, 0, 12)
-                    }
-                ).GridRow(5).Margin(padH, 0, padH, 0),
+                catalogTab == "products"
+                    ? (loading && items.Count == 0
+                        ? VStack(PosUi.LoadingBox("Loading catalog items…")).VCenter().Margin(padH, 0).GridRow(5)
+                        : items.Count == 0
+                            ? PosUi.EmptyCard("No matching items", "Try clearing filters or selecting All Locations.").VStart().Margin(padH, 0).GridRow(5)
+                            : CollectionView()
+                                .ItemsSource(items, item => RenderItemRow(item, currency, isCompact, () =>
+                                    _ = OpenDetailAsync(
+                                        api, item, selectedLocationId, locations, adjustLocationId,
+                                        setDetailPreview, setDetail, setDetailMode, setDetailLoading, setDetailModalOpen,
+                                        setEditName, setEditBarcode, setEditPrice, setEditCost, setEditReorder, setEditDescription,
+                                        setEditCategoryId, setEditSupplierId, setEditSupplierLabel,
+                                        setAdjustLocationId, setAdjustQtyText, setAdjustNotes, setError)))
+                                .ItemsLayout(new MauiReactor.VerticalLinearItemsLayout().ItemSpacing(8))
+                                .Margin(padH, 0, padH, 8)
+                                .GridRow(5))
+                    : ScrollView(
+                        catalogTab switch
+                        {
+                            "categories" => RenderCategoriesTab(categories, newCategoryName, canManage, setNewCategoryName,
+                                () => _ = CreateCategoryAsync(api, newCategoryName, setNewCategoryName, setCategories, setError, setNotice)),
+                            "attributes" => RenderAttributesTab(attributes, newAttrName, canManage, setNewAttrName,
+                                () => _ = CreateAttributeAsync(api, newAttrName, setNewAttrName, setAttributes, setError, setNotice)),
+                            "bulk" => RenderBulkEditTab(items, selectedIds, categories, suppliers, bulkCatId, bulkSupId,
+                                labelSize, labelCopies, printingLabels,
+                                id =>
+                                {
+                                    var next = new HashSet<int>(selectedIds);
+                                    if (!next.Add(id)) next.Remove(id);
+                                    setSelectedIds(next);
+                                },
+                                () => setSelectedIds(items.Select(i => i.Id).ToHashSet()),
+                                () => setSelectedIds([]),
+                                setBulkCatId, setBulkSupId, setLabelSize, setLabelCopies,
+                                () => _ = ApplyBulkEditAsync(api, selectedIds, bulkCatId, bulkSupId, setSelectedIds, setReloadTick, reloadTick, setError, setNotice),
+                                action => _ = PrintBarcodeLabelsAsync(printService, selectedIds, labelCopies, labelSize, action, setPrintingLabels, setError, setNotice)),
+                            "import" => RenderImportTab(importJobs, importFileName, importJson, importNotes, extraLoading,
+                                setImportFileName, setImportJson, setImportNotes,
+                                () => _ = PickImportFileAsync(setImportFileName, setImportJson, setError),
+                                () => _ = EnqueueImportAsync(api, importFileName, importJson, importNotes, setImportJson, setImportNotes, setImportJobs, setExtraLoading, setError, setNotice),
+                                () => _ = LoadImportsAsync(api, setImportJobs, setExtraLoading, setError, CancellationToken.None)),
+                            "intelligence" => RenderIntelligenceTab(intelData, extraLoading, currency,
+                                () => _ = LoadIntelligenceAsync(api, selectedLocationId, setIntelData, setExtraLoading, setError, CancellationToken.None, true)),
+                            _ => RenderValuationTab(valData, extraLoading, currency)
+                        }
+                    ).GridRow(5).Margin(padH, 0, padH, 0),
 
                 PosUi.PaginationBar(
                     page,
@@ -923,7 +926,7 @@ public sealed partial class CatalogPage : HookComponent
         IReadOnlyList<ProductAttributeDefinitionOption> attrs, string newName, bool canManage,
         Action<string> setNewName, Action onCreate)
     {
-        var stack = new MauiReactor.VStack().Spacing(10).AnimateEnter(6, 150);
+        var stack = new MauiReactor.VStack().Spacing(10);
         if (canManage)
         {
             stack.Add(PosUi.Card(new MauiReactor.VStack

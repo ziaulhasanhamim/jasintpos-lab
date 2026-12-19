@@ -195,7 +195,7 @@ public sealed partial class StockOperationsPage : HookComponent
         Action<ItemRow> onPickProd, Action<string> setQty, Action<string> setNotes, Action<int> setPage,
         Action onSubmit)
     {
-        var stack = new MauiReactor.VStack().Spacing(10).AnimateEnter(6, 150);
+        var stack = new MauiReactor.VStack().Spacing(10);
         var srcRow = new MauiReactor.HStack().Spacing(6);
         var dstRow = new MauiReactor.HStack().Spacing(6);
         foreach (var loc in locations)
@@ -269,7 +269,7 @@ public sealed partial class StockOperationsPage : HookComponent
         Action<string> setQty, Action<string> setCost, Action<string> setNotes, Action<int> setPage,
         Action onSubmit)
     {
-        var stack = new MauiReactor.VStack().Spacing(10).AnimateEnter(6, 150);
+        var stack = new MauiReactor.VStack().Spacing(10);
 
         var locRow = new MauiReactor.HStack().Spacing(6);
         foreach (var l in locations)
@@ -352,7 +352,7 @@ public sealed partial class StockOperationsPage : HookComponent
         Action<int> onOpen, Action onStartNew, Action<int, string> onCountChange,
         Action onSaveDraft, Action onApply, Action onDiscard, Action onCloseActive, Action<int> setPage)
     {
-        var stack = new MauiReactor.VStack().Spacing(10).AnimateEnter(6, 150);
+        var stack = new MauiReactor.VStack().Spacing(10);
         if (active is not null)
         {
             stack.Add(PosUi.Card(new MauiReactor.VStack
@@ -448,7 +448,7 @@ public sealed partial class StockOperationsPage : HookComponent
                     PosUi.PrimaryButton(busy ? "Saving…" : "+ Add Location", onCreate, !busy)
                 }.Spacing(8)
             }.Spacing(10))
-        }.Spacing(10).AnimateEnter(6, 150);
+        }.Spacing(10);
 
         foreach (var loc in locations)
         {

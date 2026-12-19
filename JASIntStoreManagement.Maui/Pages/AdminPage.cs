@@ -270,7 +270,7 @@ public sealed partial class AdminPage : HookComponent
                         : (VisualNode)new MauiReactor.BoxView().WidthRequest(0)
                 }.Spacing(8)
             }.Spacing(8))
-        }.Spacing(10).AnimateEnter(6, 150);
+        }.Spacing(10);
 
         foreach (var e in s.Entries)
         {
@@ -333,7 +333,7 @@ public sealed partial class AdminPage : HookComponent
                 PosUi.PrimaryButton(busy ? "Saving…" : "Save Store Settings", onSave, !busy),
                 PosUi.SecondaryButton("Reset to Defaults", onReset, !busy)
             }.Spacing(8)
-        }.Spacing(10)).AnimateEnter(6, 150);
+        }.Spacing(10));
 
     private static VisualNode RenderUsers(
         PagedResult<UserListItem>? u,
@@ -380,7 +380,7 @@ public sealed partial class AdminPage : HookComponent
                 ).Orientation(ScrollOrientation.Horizontal),
                 PosUi.PrimaryButton(busy ? "Creating…" : "+ Create User", onCreate, !busy)
             }.Spacing(8))
-        }.Spacing(10).AnimateEnter(6, 150);
+        }.Spacing(10);
 
         if (editingUser is not null)
         {
@@ -508,7 +508,7 @@ public sealed partial class AdminPage : HookComponent
                 PosUi.InputField("Audit Reason", reason, setReason, "e.g. Backdated outage recovery"),
                 PosUi.PrimaryButton(busy ? "Updating…" : $"Update {selectedIds.Count} Record(s)", onApply, selectedIds.Count > 0 && !busy && !string.IsNullOrWhiteSpace(reason))
             }.Spacing(8))
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         foreach (var c in items)
         {
@@ -547,7 +547,7 @@ public sealed partial class AdminPage : HookComponent
                 PosUi.InputField("Reason", reason, setReason, "e.g. Eid Holiday / Weekly Off"),
                 PosUi.PrimaryButton(busy ? "Marking…" : "Mark Date Closed (Store-wide)", onMarkDate, !busy, PosColors.Warning)
             }.Spacing(8))
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         if (cal is not null)
         {
@@ -584,7 +584,7 @@ public sealed partial class AdminPage : HookComponent
         {
             new MauiReactor.ScrollView(filterRow).Orientation(ScrollOrientation.Horizontal),
             PosUi.SearchInput(search, setSearch, "Search actor, reason, or ID…")
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         if (audit is null || audit.Items.Count == 0)
         {

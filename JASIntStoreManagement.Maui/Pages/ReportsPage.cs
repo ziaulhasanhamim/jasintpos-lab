@@ -352,7 +352,7 @@ public sealed partial class ReportsPage : HookComponent
             catPills.Add(PosUi.ChipButton($"{cap} ({count})", selectedCategory == cap, () => setCategory(cap)));
         }
 
-        var contentStack = new MauiReactor.VStack().Spacing(14).AnimateEnter(6, 150);
+        var contentStack = new MauiReactor.VStack().Spacing(14);
         var groups = filtered.GroupBy(r => r.Category);
         foreach (var grp in groups)
         {
@@ -442,7 +442,7 @@ public sealed partial class ReportsPage : HookComponent
                 PosUi.KpiCard("Sales Total", PosFormat.Money(r.Total, currency), $"{r.Count} invoices · Paid {PosFormat.Money(r.Paid, currency)}", $"{r.Range.Start:MM-dd}→{r.Range.End:MM-dd}", PosColors.Primary, PosColors.PrimarySoft).GridColumn(0).Margin(0, 0, 6, 0),
                 PosUi.KpiCard("Gross Profit", r.Profit.HasValue ? PosFormat.Money(r.Profit.Value, currency) : "—", r.Cost.HasValue ? $"COGS: {PosFormat.Money(r.Cost.Value, currency)}" : "Permission hidden", null, PosColors.Success, PosColors.SuccessSoft).GridColumn(1).Margin(6, 0, 0, 0)
             }.Rows("Auto").Columns("*,*")
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         foreach (var row in r.Rows)
         {
@@ -486,7 +486,7 @@ public sealed partial class ReportsPage : HookComponent
                 PosUi.KpiCard("Walk-In vs Named", PosFormat.Money(r.NamedCustomerSales, currency), $"Walk-in: {PosFormat.Money(r.WalkInSales, currency)} ({r.WalkInSharePercent:N1}%)", $"LTV {PosFormat.Money(r.AverageCustomerLifetimeValue, currency)}", PosColors.Primary, PosColors.PrimarySoft).GridColumn(1).Margin(6, 0, 0, 0)
             }.Rows("Auto").Columns("*,*"),
             new MauiReactor.ScrollView(segBar).Orientation(ScrollOrientation.Horizontal)
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         foreach (var seg in r.Segments.Where(s => s.CustomerCount > 0))
         {
@@ -534,7 +534,7 @@ public sealed partial class ReportsPage : HookComponent
         {
             PosUi.KpiCard("Portfolio Quadrants", $"{m.StarsCount} Stars · {m.CashCowsCount} Cash Cows", $"Median Margin {m.MedianMargin:N1}% · Median Vol {m.MedianVolume:0.##}", m.IsMlPowered ? "ML Portfolio" : "Matrix", PosColors.Primary, PosColors.PrimarySoft),
             new MauiReactor.ScrollView(chips).Orientation(ScrollOrientation.Horizontal)
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         foreach (var row in items)
         {
@@ -575,7 +575,7 @@ public sealed partial class ReportsPage : HookComponent
                 PosUi.KpiCard("Urgent Reorder Value", PosFormat.Money(d.UrgentReorderValue, currency), $"{d.UrgentReorderSkuCount} critical SKUs · Anchor {d.CashFlowAnchorCount}", "AI Forecast", PosColors.Warning, PosColors.WarningSoft).GridColumn(0).Margin(0, 0, 6, 0),
                 PosUi.KpiCard("Trapped Dead Stock", PosFormat.Money(d.TrappedDeadStockValue, currency), $"{d.DeadStockSkuCount} dead SKUs · Total Inv {PosFormat.Money(d.TotalInventoryInvestment, currency)}", null, PosColors.Danger, PosColors.DangerSoft).GridColumn(1).Margin(6, 0, 0, 0)
             }.Rows("Auto").Columns("*,*")
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         foreach (var item in d.Items.OrderBy(i => i.ReorderUrgency).Take(60))
         {
@@ -604,7 +604,7 @@ public sealed partial class ReportsPage : HookComponent
         {
             PosUi.KpiCard("Sales Timing", r.TimeZone, $"{r.Range.Start:yyyy-MM-dd} → {r.Range.End:yyyy-MM-dd}", "Heatmap", PosColors.Info, PosColors.InfoSoft),
             new MauiReactor.Label("By Day of Week").FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary)
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         for (var i = 0; i < Math.Min(7, r.Weekdays.Count); i++)
         {
@@ -650,7 +650,7 @@ public sealed partial class ReportsPage : HookComponent
                 PosUi.KpiCard("Servicing Revenue", PosFormat.Money(r.Summary.TotalServicingAmount, currency), $"Shop Profit: {PosFormat.Money(r.Summary.TotalShopProfit, currency)}", "Servicing", PosColors.Info, PosColors.InfoSoft).GridColumn(0).Margin(0, 0, 6, 0),
                 PosUi.KpiCard("Technician Cuts", PosFormat.Money(r.Summary.TotalTechnicianCut, currency), $"Parts Cost: {PosFormat.Money(r.Summary.TotalCost, currency)}", null, PosColors.Primary, PosColors.PrimarySoft).GridColumn(1).Margin(6, 0, 0, 0)
             }.Rows("Auto").Columns("*,*")
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         foreach (var t in r.TechnicianSummaries)
         {
@@ -673,7 +673,7 @@ public sealed partial class ReportsPage : HookComponent
         var stack = new MauiReactor.VStack
         {
             PosUi.KpiCard("Total Stock Value", PosFormat.Money(r.TotalValue, currency), $"{r.Count} products evaluated", "Cost Basis", PosColors.Info, PosColors.InfoSoft)
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         foreach (var row in r.Rows)
         {
@@ -701,7 +701,7 @@ public sealed partial class ReportsPage : HookComponent
                 PosUi.KpiCard($"{s.ProductName}", $"{s.ClosingQuantity:0.##} {s.Unit}", $"Open {s.OpeningQuantity:0.##} · In +{s.InQuantity:0.##} · Out -{s.OutQuantity:0.##}", "Closing Qty", PosColors.Primary, PosColors.PrimarySoft).GridColumn(0).Margin(0, 0, 6, 0),
                 PosUi.KpiCard("Closing Value", PosFormat.Money(s.ClosingValue, currency), $"Unit Cost {PosFormat.Money(s.CurrentCostPrice, currency)}", s.LocationName ?? "All", PosColors.Success, PosColors.SuccessSoft).GridColumn(1).Margin(6, 0, 0, 0)
             }.Rows("Auto").Columns("*,*")
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         foreach (var row in s.Rows)
         {
@@ -743,7 +743,7 @@ public sealed partial class ReportsPage : HookComponent
         var stack = new MauiReactor.VStack
         {
             new MauiReactor.ScrollView(toggles).Orientation(ScrollOrientation.Horizontal)
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         if (r is null)
         {
@@ -780,7 +780,7 @@ public sealed partial class ReportsPage : HookComponent
                 PosUi.KpiCard("Period Revenue", PosFormat.Money(a.Sales, currency), $"Gross Profit {PosFormat.Money(a.GrossProfit, currency)}", $"{r.First:yyyy-MM}→{r.Last:yyyy-MM}", PosColors.Primary, PosColors.PrimarySoft).GridColumn(0).Margin(0, 0, 6, 0),
                 PosUi.KpiCard("Period Net Profit", PosFormat.Money(a.NetProfit, currency), $"Exp {PosFormat.Money(a.Expenses, currency)} · Pay {PosFormat.Money(a.Payroll, currency)}", r.LocationName, a.NetProfit >= 0 ? PosColors.Success : PosColors.Danger, a.NetProfit >= 0 ? PosColors.SuccessSoft : PosColors.DangerSoft).GridColumn(1).Margin(6, 0, 0, 0)
             }.Rows("Auto").Columns("*,*")
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         foreach (var m in r.Months)
         {
@@ -807,7 +807,7 @@ public sealed partial class ReportsPage : HookComponent
                 PosUi.KpiCard("Delivery Charged", PosFormat.Money(r.TotalDeliveryChargedAllOrders, currency), $"Actual Courier Cost: {PosFormat.Money(r.TotalActualDeliveryCostOnOrders, currency)}", "COD", PosColors.Info, PosColors.InfoSoft).GridColumn(0).Margin(0, 0, 6, 0),
                 PosUi.KpiCard("Net Delivery Margin", PosFormat.Money(r.TotalOrderMargin, currency), $"Returned: {r.ReturnedOrderCount} · Fines {PosFormat.Money(r.TotalDeliveryFines, currency)}", null, r.TotalOrderMargin >= 0 ? PosColors.Success : PosColors.Danger, r.TotalOrderMargin >= 0 ? PosColors.SuccessSoft : PosColors.DangerSoft).GridColumn(1).Margin(6, 0, 0, 0)
             }.Rows("Auto").Columns("*,*")
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         foreach (var c in r.ByCourier)
         {
@@ -837,7 +837,7 @@ public sealed partial class ReportsPage : HookComponent
                 new MauiReactor.Label($"Expenses: {PosFormat.Money(p.Expenses, currency)} · Salaries: {PosFormat.Money(p.Salaries, currency)}").FontSize(12).TextColor(PosColors.TextSecondary),
                 new MauiReactor.Label($"Servicing Profit: {PosFormat.Money(p.ServicingProfit, currency)} · Delivery: {PosFormat.Money(p.DeliveryIncome + p.DeliveryFines, currency)} · Stock Variance: {PosFormat.Money(p.StockVariance, currency)}").FontSize(12).TextColor(PosColors.SuccessText)
             }.Spacing(4))
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         foreach (var row in p.Periods)
         {
@@ -861,7 +861,7 @@ public sealed partial class ReportsPage : HookComponent
         var stack = new MauiReactor.VStack
         {
             PosUi.KpiCard("Product Revenue", PosFormat.Money(r.Total, currency), $"Profit: {PosFormat.Money(r.Profit, currency)} · {r.Count} SKUs", null, PosColors.Primary, PosColors.PrimarySoft)
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
         foreach (var row in r.Rows)
         {
             stack.Add(PosUi.Card(new MauiReactor.Grid
@@ -884,7 +884,7 @@ public sealed partial class ReportsPage : HookComponent
         var stack = new MauiReactor.VStack
         {
             PosUi.KpiCard("Purchases & Transfers", PosFormat.Money(r.PurchaseValue, currency), $"Paid: {PosFormat.Money(r.SupplierPaid, currency)} · Unpaid: {PosFormat.Money(r.SupplierUnpaid, currency)}", null, PosColors.Info, PosColors.InfoSoft)
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
         foreach (var row in r.Rows)
         {
             stack.Add(PosUi.Card(new MauiReactor.Grid
@@ -907,7 +907,7 @@ public sealed partial class ReportsPage : HookComponent
         var stack = new MauiReactor.VStack
         {
             PosUi.KpiCard("Total Expenses", PosFormat.Money(r.TotalExpenses, currency), $"Top: {r.TopCategoryName ?? "—"} ({PosFormat.Money(r.TopCategoryAmount, currency)}) · Fees: {PosFormat.Money(r.ProcessingFeesTotal, currency)}", null, PosColors.Warning, PosColors.WarningSoft)
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
         foreach (var e in r.Items)
         {
             stack.Add(PosUi.Card(new MauiReactor.Grid
@@ -929,7 +929,7 @@ public sealed partial class ReportsPage : HookComponent
         var stack = new MauiReactor.VStack
         {
             PosUi.KpiCard("Total Stock Loss", PosFormat.Money(r.TotalFinancialLoss, currency), $"{r.TotalQuantity:0.##} units lost", null, PosColors.Danger, PosColors.DangerSoft)
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
         foreach (var row in r.Rows)
         {
             stack.Add(PosUi.Card(new MauiReactor.Grid
@@ -956,7 +956,7 @@ public sealed partial class ReportsPage : HookComponent
                 PosUi.KpiCard("Opening → Closing", PosFormat.Money(s.Closing, currency), $"Opening: {PosFormat.Money(s.Opening, currency)}", account.ToUpperInvariant(), PosColors.Primary, PosColors.PrimarySoft).GridColumn(0).Margin(0, 0, 6, 0),
                 PosUi.KpiCard("In / Out Movement", $"+{PosFormat.Money(s.MoneyIn, currency)}", $"Out: -{PosFormat.Money(s.MoneyOut, currency)}", null, PosColors.Success, PosColors.SuccessSoft).GridColumn(1).Margin(6, 0, 0, 0)
             }.Rows("Auto").Columns("*,*")
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         foreach (var row in s.Rows)
         {
@@ -983,7 +983,7 @@ public sealed partial class ReportsPage : HookComponent
         var stack = new MauiReactor.VStack
         {
             PosUi.KpiCard("Category Performance", PosFormat.Money(cat.TotalRevenue, currency), $"Profit {PosFormat.Money(cat.TotalProfit, currency)} · Margin {cat.OverallMarginPercent:N1}%", "Categories", PosColors.Primary, PosColors.PrimarySoft)
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         foreach (var row in cat.Categories)
         {
@@ -1012,7 +1012,7 @@ public sealed partial class ReportsPage : HookComponent
         var stack = new MauiReactor.VStack
         {
             PosUi.KpiCard("Supplier Sales", PosFormat.Money(sup.TotalRevenue, currency), $"Profit: {PosFormat.Money(sup.TotalProfit, currency)} · Stock Value: {PosFormat.Money(sup.TotalStockValue, currency)}", "Suppliers", PosColors.Primary, PosColors.PrimarySoft)
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         foreach (var r in sup.Suppliers.Take(50))
         {
@@ -1047,7 +1047,7 @@ public sealed partial class ReportsPage : HookComponent
         var stack = new MauiReactor.VStack
         {
             new MauiReactor.ScrollView(dayChips).Orientation(ScrollOrientation.Horizontal)
-        }.Spacing(8).AnimateEnter(6, 150);
+        }.Spacing(8);
 
         if (vel is null || vel.Items.Count == 0)
         {

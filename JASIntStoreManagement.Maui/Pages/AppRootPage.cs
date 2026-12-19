@@ -10,6 +10,50 @@ namespace JASIntStoreManagement.Maui.Pages;
 
 public sealed record NavItem(string Key, string Label, string Icon, string Group);
 
+internal sealed partial class FlyoutFooterBar : HookComponent
+{
+    [Inject] private readonly PosRealtimeClient _realtime;
+
+    [Prop] private string _accountName = "";
+    [Prop] private bool _collapsed;
+    [Prop] private Action? _onReconnect;
+    [Prop] private Action? _onSignOut;
+
+    public override VisualNode Render()
+    {
+        var (liveState, setLiveState) = UseState(_realtime.State);
+
+        UseEffect(() =>
+        {
+            void OnState(RealtimeConnectionState st) => MainThread.BeginInvokeOnMainThread(() => setLiveState(st));
+            _realtime.StateChanged += OnState;
+            return () => _realtime.StateChanged -= OnState;
+        });
+
+        return Border(
+            VStack(
+                PosUi.Pill(
+                    liveState == RealtimeConnectionState.Connected
+                        ? (_collapsed ? "●" : "● Live Sync")
+                        : (_collapsed ? "○" : $"○ {liveState}"),
+                    liveState == RealtimeConnectionState.Connected ? Color.FromArgb("#064E3B") : PosColors.DarkNavActive,
+                    liveState == RealtimeConnectionState.Connected ? Color.FromArgb("#6EE7B7") : Color.FromArgb("#94A3B8"))
+                    .OnClickableTap(() => _onReconnect?.Invoke()),
+
+                !_collapsed
+                    ? Label($"Signed in: {_accountName}")
+                        .FontSize(11)
+                        .TextColor(Color.FromArgb("#64748B"))
+                    : (VisualNode)BoxView().HeightRequest(0),
+
+                !_collapsed
+                    ? PosUi.SecondaryButton("Sign Out", () => _onSignOut?.Invoke())
+                    : (VisualNode)BoxView().HeightRequest(0)
+            ).Spacing(8).Padding(12, 10, 12, 16)
+        ).BackgroundColor(PosColors.DarkNav);
+    }
+}
+
 public sealed partial class AppRootPage : HookComponent
 {
     private static readonly ConditionalWeakTable<MauiControls.Page, string> s_menuSignatures = new();
@@ -23,8 +67,8 @@ public sealed partial class AppRootPage : HookComponent
         var (user, setUser) = UseState<AuthUserResponse?>(null);
         var (checkingSession, setCheckingSession) = UseState(true);
         var (sidebarCollapsed, setSidebarCollapsed) = UseState(false);
-        var (liveState, setLiveState) = UseState(_realtime.State);
-        var (themeTick, setThemeTick) = UseState(0);
+        var (_, setThemeTick) = UseState(0);
+        var themeTickRef = UseRef(0);
         var (isCompact, setIsCompact) = UseState(DeviceInfo.Idiom == DeviceIdiom.Phone);
         var initialRouteApplied = UseRef(false);
 
@@ -40,13 +84,13 @@ public sealed partial class AppRootPage : HookComponent
             });
             var handleThemeChanged = () => MainThread.BeginInvokeOnMainThread(() =>
             {
-                _session.Set(s => s.ThemeTick++);
-                setThemeTick(themeTick + 1);
+                var next = ++themeTickRef.Current;
+                _session.Set(s => s.ThemeTick = next);
+                setThemeTick(next);
             });
             var handleLiveState = (RealtimeConnectionState st) => MainThread.BeginInvokeOnMainThread(() =>
             {
-                _session.Set(s => s.LiveState = st);
-                setLiveState(st);
+                _session.Value.LiveState = st;
             });
 
             _api.SessionExpired += handleSessionExpired;
@@ -102,64 +146,11 @@ public sealed partial class AppRootPage : HookComponent
                 });
         }
 
-        var navItems = BuildNavItems(user);
-        var iconByKey = navItems.ToDictionary(n => n.Key, n => n.Icon);
-        var groupByKey = navItems.ToDictionary(n => n.Key, n => n.Group);
-        var flyoutBehavior = isCompact
-            ? FlyoutBehavior.Flyout
-            : (sidebarCollapsed ? FlyoutBehavior.Flyout : FlyoutBehavior.Locked);
-
         var shell = new MauiReactor.Shell()
-            .FlyoutBackgroundColor(PosColors.DarkNav)
-            .FlyoutBehavior(flyoutBehavior)
-            .FlyoutWidth(isCompact ? 276 : (sidebarCollapsed ? 78 : 242))
-            .FlyoutHeader(RenderFlyoutHeader(user, isCompact, sidebarCollapsed, () =>
-            {
-                var next = !sidebarCollapsed;
-                _session.Set(s => s.SidebarCollapsed = next);
-                setSidebarCollapsed(next);
-            }))
-            .FlyoutFooter(RenderFlyoutFooter(user, liveState, sidebarCollapsed && !isCompact, () => _ = _realtime.ConnectAsync(), () =>
-            {
-                _ = _api.LogoutAsync();
-                _ = _realtime.DisconnectAsync();
-                initialRouteApplied.Current = false;
-                _session.Set(s => s.User = null);
-                setUser(null);
-            }))
-            .ItemTemplate(item => RenderFlyoutRow(item, iconByKey, groupByKey, sidebarCollapsed && !isCompact))
             .BackgroundColor(PosColors.Background)
-            .OnLoaded((sender, _args) =>
-            {
-                if (sender is MauiControls.Shell nativeShell)
-                {
-                    ConfigureDesktopMenuBar(
-                        nativeShell, _api, _realtime, user, isCompact, sidebarCollapsed,
-                        () =>
-                        {
-                            var next = !sidebarCollapsed;
-                            _session.Set(s => s.SidebarCollapsed = next);
-                            setSidebarCollapsed(next);
-                        },
-                        key => _ = NavigateShellAsync(nativeShell, key),
-                        () =>
-                        {
-                            initialRouteApplied.Current = false;
-                            _session.Set(s => s.User = null);
-                            setUser(null);
-                        });
-
-                    if (!initialRouteApplied.Current)
-                    {
-                        initialRouteApplied.Current = true;
-                        var startRoute = user.HasPolicy(PosPolicies.MakeSales) ? "pos" : "overview";
-                        MainThread.BeginInvokeOnMainThread(() => _ = NavigateShellAsync(nativeShell, startRoute));
-                    }
-                }
-            })
             .OnSizeChanged((sender, _sizeArgs) =>
             {
-                if (sender is MauiControls.VisualElement element && element.Width > 0)
+                if (sender is VisualElement element && element.Width > 0)
                 {
                     var nextCompact = element.Width < 820;
                     if (nextCompact != isCompact)
@@ -170,18 +161,115 @@ public sealed partial class AppRootPage : HookComponent
                 }
             });
 
-        foreach (var item in navItems)
+        if (isCompact)
         {
-            var key = item.Key;
-            shell.AddChildren(
-                FlyoutItem(
-                    ShellContent(item.Label)
-                        .Route(key)
-                        .RenderContent(() => CreateModulePage(key))
+            var mobileTabs = BuildMobileTabs(user);
+            _session.Value.PrimaryRoutes = mobileTabs.Select(t => t.Key).ToHashSet(StringComparer.Ordinal);
+
+            shell.FlyoutBehavior(FlyoutBehavior.Disabled);
+            shell.SetProperty(MauiControls.Shell.TabBarBackgroundColorProperty, PosColors.Surface);
+            shell.SetProperty(MauiControls.Shell.TabBarForegroundColorProperty, PosColors.Primary);
+            shell.SetProperty(MauiControls.Shell.TabBarTitleColorProperty, PosColors.Primary);
+            shell.SetProperty(MauiControls.Shell.TabBarUnselectedColorProperty, PosColors.TextMuted);
+            shell.SetProperty(MauiControls.Shell.BackgroundColorProperty, PosColors.Surface);
+            shell.SetProperty(MauiControls.Shell.TitleColorProperty, PosColors.TextPrimary);
+            shell.SetProperty(MauiControls.Shell.ForegroundColorProperty, PosColors.TextPrimary);
+
+            var tabBar = TabBar();
+            foreach (var tabItem in mobileTabs)
+            {
+                var key = tabItem.Key;
+                tabBar.AddChildren(
+                    Tab(
+                        ShellContent(tabItem.Label)
+                            .Route(key)
+                            .RenderContent(() => CreateModulePage(key))
+                    )
+                    .Title(tabItem.Label)
+                    .Icon(tabItem.Icon)
+                );
+            }
+            shell.AddChildren(tabBar);
+        }
+        else
+        {
+            var navItems = BuildNavItems(user);
+            _session.Value.PrimaryRoutes = navItems.Select(n => n.Key).ToHashSet(StringComparer.Ordinal);
+            var iconByKey = navItems.ToDictionary(n => n.Key, n => n.Icon);
+            var groupByKey = navItems.ToDictionary(n => n.Key, n => n.Group);
+            var flyoutBehavior = sidebarCollapsed ? FlyoutBehavior.Flyout : FlyoutBehavior.Locked;
+
+            shell
+                .FlyoutBackgroundColor(PosColors.DarkNav)
+                .FlyoutBehavior(flyoutBehavior)
+                .FlyoutWidth(sidebarCollapsed ? 78 : 242)
+                .FlyoutHeader(RenderFlyoutHeader(user, isCompact, sidebarCollapsed, () =>
+                {
+                    var next = !sidebarCollapsed;
+                    _session.Set(s => s.SidebarCollapsed = next);
+                    setSidebarCollapsed(next);
+                }))
+                .FlyoutFooter(
+                    new FlyoutFooterBar()
+                        .AccountName(user.Username)
+                        .Collapsed(sidebarCollapsed)
+                        .OnReconnect(() => _ = _realtime.ConnectAsync())
+                        .OnSignOut(() =>
+                        {
+                            _ = _api.LogoutAsync();
+                            _ = _realtime.DisconnectAsync();
+                            initialRouteApplied.Current = false;
+                            _session.Set(s => s.User = null);
+                            setUser(null);
+                        })
                 )
-                .Title(item.Label)
-                .FlyoutDisplayOptions(FlyoutDisplayOptions.AsSingleItem)
-            );
+                .ItemTemplate(item => RenderFlyoutRow(item, iconByKey, groupByKey, sidebarCollapsed))
+                .OnLoaded((sender, _args) =>
+                {
+                    if (sender is MauiControls.Shell nativeShell)
+                    {
+                        ConfigureDesktopMenuBar(
+                            nativeShell, _api, _realtime, user, isCompact, sidebarCollapsed,
+                            () =>
+                            {
+                                var next = !sidebarCollapsed;
+                                _session.Set(s => s.SidebarCollapsed = next);
+                                setSidebarCollapsed(next);
+                            },
+                            key => _ = PosNavigation.GoToModuleAsync(nativeShell, _session, key),
+                            () =>
+                            {
+                                initialRouteApplied.Current = false;
+                                _session.Set(s => s.User = null);
+                                setUser(null);
+                            }
+                        );
+
+                        if (!initialRouteApplied.Current)
+                        {
+                            initialRouteApplied.Current = true;
+                            var startRoute = user.HasPolicy(PosPolicies.MakeSales) ? "pos" : "overview";
+                            if (startRoute != navItems[0].Key)
+                            {
+                                MainThread.BeginInvokeOnMainThread(() => _ = NavigateShellAsync(nativeShell, startRoute));
+                            }
+                        }
+                    }
+                });
+
+            foreach (var item in navItems)
+            {
+                var key = item.Key;
+                shell.AddChildren(
+                    FlyoutItem(
+                        ShellContent(item.Label)
+                            .Route(key)
+                            .RenderContent(() => CreateModulePage(key))
+                    )
+                    .Title(item.Label)
+                    .FlyoutDisplayOptions(FlyoutDisplayOptions.AsSingleItem)
+                );
+            }
         }
 
         return shell;
@@ -198,6 +286,7 @@ public sealed partial class AppRootPage : HookComponent
         "parties" => new PartiesPage(),
         "reports" => new ReportsPage(),
         "admin" => new AdminPage(),
+        "more" => new MoreMenuPage(),
         _ => new AccountPage()
     };
 
@@ -205,12 +294,35 @@ public sealed partial class AppRootPage : HookComponent
     {
         try
         {
-            await shell.GoToAsync($"//{route}");
+            await shell.GoToAsync($"//{route}", animate: false);
         }
         catch
         {
             // Ignore navigation race during sign-out or startup transitions.
         }
+    }
+
+    private static List<NavItem> BuildMobileTabs(AuthUserResponse user)
+    {
+        var tabs = new List<NavItem>();
+
+        if (user.HasPolicy(PosPolicies.MakeSales))
+            tabs.Add(new("pos", "POS", "nav_pos.png", "Operations"));
+
+        tabs.Add(new("overview", "Overview", "nav_overview.png", "Operations"));
+        tabs.Add(new("catalog", "Catalog", "nav_catalog.png", "Inventory"));
+
+        if (tabs.Count < 4 &&
+            (user.HasPolicy(PosPolicies.ManageDrawer) || user.HasPolicy(PosPolicies.ManageCashTransfers)
+            || user.HasPolicy(PosPolicies.ViewFinancialReports) || user.HasPolicy(PosPolicies.RecordExpense)
+            || user.HasPolicy(PosPolicies.ManageDebtAndBanking) || user.HasPolicy(PosPolicies.ManagePayroll)
+            || user.HasPolicy(PosPolicies.ManagePaymentClearing)))
+        {
+            tabs.Add(new("finance", "Finance", "nav_finance.png", "Finance"));
+        }
+
+        tabs.Add(new("more", "More", "nav_more.png", "Management"));
+        return tabs;
     }
 
     private static VisualNode RenderFlyoutHeader(
@@ -255,34 +367,6 @@ public sealed partial class AppRootPage : HookComponent
                       .GridColumn(1)
                     : (VisualNode)BoxView().WidthRequest(0).GridColumn(1)
             ).Padding(14, 18, 12, 12)
-        ).BackgroundColor(PosColors.DarkNav);
-
-    private static VisualNode RenderFlyoutFooter(
-        AuthUserResponse user,
-        RealtimeConnectionState liveState,
-        bool collapsed,
-        Action onReconnect,
-        Action onSignOut) =>
-        Border(
-            VStack(
-                PosUi.Pill(
-                    liveState == RealtimeConnectionState.Connected
-                        ? (collapsed ? "●" : "● Live Sync")
-                        : (collapsed ? "○" : $"○ {liveState}"),
-                    liveState == RealtimeConnectionState.Connected ? Color.FromArgb("#064E3B") : PosColors.DarkNavActive,
-                    liveState == RealtimeConnectionState.Connected ? Color.FromArgb("#6EE7B7") : Color.FromArgb("#94A3B8"))
-                    .OnClickableTap(onReconnect),
-
-                !collapsed
-                    ? Label($"Signed in: {user.Username}")
-                        .FontSize(11)
-                        .TextColor(Color.FromArgb("#64748B"))
-                    : (VisualNode)BoxView().HeightRequest(0),
-
-                !collapsed
-                    ? PosUi.SecondaryButton("Sign Out", onSignOut)
-                    : (VisualNode)BoxView().HeightRequest(0)
-            ).Spacing(8).Padding(12, 10, 12, 16)
         ).BackgroundColor(PosColors.DarkNav);
 
     private static VisualNode RenderFlyoutRow(

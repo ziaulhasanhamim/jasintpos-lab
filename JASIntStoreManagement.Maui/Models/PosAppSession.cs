@@ -21,6 +21,12 @@ public sealed class PosAppSession
 
     public Action<AuthUserResponse>? OnUserRefreshed { get; set; }
     public Action? OnSignedOut { get; set; }
+
+    /// <summary>
+    /// Top-level Shell routes active in the current desktop Flyout or mobile TabBar.
+    /// Routes outside this set are pushed onto the active navigation stack on mobile.
+    /// </summary>
+    public HashSet<string> PrimaryRoutes { get; set; } = [];
 }
 
 /// <summary>

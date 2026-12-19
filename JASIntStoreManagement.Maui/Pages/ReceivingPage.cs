@@ -542,7 +542,7 @@ public sealed partial class ReceivingPage : HookComponent
         {
             DateFilterBar.Render(period, start, end, onRange),
             PosUi.SearchInput(search, onSearch, "Search supplier, item, or receipt #…")
-        }.Spacing(10).AnimateEnter(6, 150);
+        }.Spacing(10);
 
         if (loading && r is null)
         {

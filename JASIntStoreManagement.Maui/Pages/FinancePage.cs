@@ -325,7 +325,7 @@ public sealed partial class FinancePage : HookComponent
             }.Rows("Auto").Columns("*,*"),
 
             PosUi.Card(countCardStack)
-        }.Spacing(10).AnimateEnter(6, 150);
+        }.Spacing(10);
 
         if (d.UndepositedServicingProfit > 0)
         {
@@ -435,7 +435,7 @@ public sealed partial class FinancePage : HookComponent
                 PosUi.ChipButton("Monthly Overview", period == "month", () => setPeriod("month")),
                 PosUi.DatePickerField("Target Date", date, setDate)
             }.Spacing(8)
-        }.Spacing(10).AnimateEnter(6, 150);
+        }.Spacing(10);
 
         if (s is null)
         {
@@ -499,7 +499,7 @@ public sealed partial class FinancePage : HookComponent
                     ? PosUi.KpiCard("Day Total", PosFormat.Money(page.Total, currency), $"{page.Count} entries on {page.Date:yyyy-MM-dd}", null, PosColors.Warning, PosColors.WarningSoft)
                     : (VisualNode)new MauiReactor.BoxView().WidthRequest(0)
             }.Spacing(10)
-        }.Spacing(10).AnimateEnter(6, 150);
+        }.Spacing(10);
 
         if (page is not null && page.Categories.Count > 0)
         {
@@ -584,7 +584,7 @@ public sealed partial class FinancePage : HookComponent
         Action<PendingDeliveryOrderDto> onMarkDelivered, Action<PendingDeliveryOrderDto> onReturnDelivery,
         Action<ClearingSaleItemDto> onSettleCod)
     {
-        var stack = new MauiReactor.VStack().Spacing(10).AnimateEnter(6, 150);
+        var stack = new MauiReactor.VStack().Spacing(10);
         var locs = c?.Locations ?? d?.Locations ?? [];
         if (locs.Count > 0)
         {
@@ -677,7 +677,7 @@ public sealed partial class FinancePage : HookComponent
         Action<string> setLenderName, Action<int> setDebtLenderId, Action<string> setDebtAmt, Action<DebtEntryKind> setDebtKind,
         Action onSaveBank, Action onAddLender, Action onPostDebt)
     {
-        var stack = new MauiReactor.VStack().Spacing(10).AnimateEnter(6, 150);
+        var stack = new MauiReactor.VStack().Spacing(10);
         if (bank is not null)
         {
             stack.Add(PosUi.KpiCard("Bank Account Balance", PosFormat.Money(bank.Balance, currency), $"Opening: {PosFormat.Money(bank.Opening, currency)}", "Bank", PosColors.Primary, PosColors.PrimarySoft));
@@ -764,7 +764,7 @@ public sealed partial class FinancePage : HookComponent
         Action<string> setEmpName, Action<string> setEmpSalary, Action<int> setPayEmpId, Action<string> setPayAmt,
         Action onAddEmp, Action onPaySalary, Action<int> onDeleteSalary)
     {
-        var stack = new MauiReactor.VStack().Spacing(10).AnimateEnter(6, 150);
+        var stack = new MauiReactor.VStack().Spacing(10);
         stack.Add(PosUi.Card(new MauiReactor.VStack
         {
             new MauiReactor.Label("Add Employee").FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),

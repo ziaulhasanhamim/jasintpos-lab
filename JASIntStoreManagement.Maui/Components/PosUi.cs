@@ -48,6 +48,7 @@ public static class PosUi
 
     public static T WithContextMenu<T>(this T node, params PosContextAction[] actions) where T : MauiReactor.IVisualElement
     {
+#if MACCATALYST || WINDOWS
         if (actions.Length == 0) return node;
         var sig = string.Join("|", actions.Select(a => $"{a.Label}:{a.Enabled}:{a.IsSeparator}"));
         return (T)node.OnLoaded((sender, _) =>
@@ -77,6 +78,9 @@ public static class PosUi
             }
             MauiControls.FlyoutBase.SetContextFlyout(ve, flyout);
         });
+#else
+        return node;
+#endif
     }
 
     public static MauiReactor.Border ClickableCard(
@@ -498,7 +502,7 @@ public static class PosUi
         .BackgroundColor(PosColors.Surface)
         .Padding(10, 4);
 
-    public static VisualNode EmptyCard(string title, string subtitle) =>
+    public static MauiReactor.Border EmptyCard(string title, string subtitle) =>
         Card(
             new MauiReactor.VStack
             {

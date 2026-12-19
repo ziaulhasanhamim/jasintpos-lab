@@ -31,6 +31,16 @@ public static class MauiProgram
         builder.Services.AddSingleton<ReceiptPrintService>();
 
         MauiReactor.Routing.RegisterRoute<BillViewerPage>();
+        MauiReactor.Routing.RegisterRoute<DashboardPage>();
+        MauiReactor.Routing.RegisterRoute<PosPage>();
+        MauiReactor.Routing.RegisterRoute<CatalogPage>();
+        MauiReactor.Routing.RegisterRoute<ReceivingPage>();
+        MauiReactor.Routing.RegisterRoute<StockOperationsPage>();
+        MauiReactor.Routing.RegisterRoute<FinancePage>();
+        MauiReactor.Routing.RegisterRoute<PartiesPage>();
+        MauiReactor.Routing.RegisterRoute<ReportsPage>();
+        MauiReactor.Routing.RegisterRoute<AdminPage>();
+        MauiReactor.Routing.RegisterRoute<AccountPage>();
 
 #if MACCATALYST
         ButtonHandler.Mapper.AppendToMapping("HandCursor", (handler, _) =>

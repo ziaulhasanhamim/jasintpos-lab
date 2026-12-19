@@ -1,4 +1,5 @@
 using JASIntStoreManagement.Maui.Components;
+using JASIntStoreManagement.Maui.Helpers;
 using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
@@ -59,16 +60,7 @@ public sealed partial class DashboardPage : HookComponent
                 _onNavigate(key, sub);
                 return;
             }
-            _session.Set(s =>
-            {
-                if (key == "finance") s.PendingFinanceTab = sub;
-                else if (key == "admin") s.PendingAdminTab = sub;
-                else if (key == "reports") s.PendingReportKey = sub;
-            });
-            if (CurrentShell is not null)
-            {
-                _ = CurrentShell.GoToAsync($"//{key}");
-            }
+            _ = PosNavigation.GoToModuleAsync(CurrentShell, _session, key, sub);
         }
 
         void OpenBill(int billId)
@@ -298,7 +290,7 @@ public sealed partial class DashboardPage : HookComponent
                     }
                 }.Spacing(12)
             )
-        }.Spacing(16).AnimateEnter(8, 160);
+        }.Spacing(16);
     }
 
     private static VisualNode RenderRecentSales(IReadOnlyList<RecentSaleRow> sales, string currency, Action<int> onOpenBill)

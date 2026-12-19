@@ -21,7 +21,7 @@ public sealed partial class BillViewerPage : HookComponent
             ? args.Currency
             : (_session.Value.User?.CurrencyCode ?? "BDT");
 
-        return ContentPage(
+        var page = ContentPage(
             new BillViewerModal()
                 .BillId(args.BillId)
                 .Currency(currency)
@@ -40,6 +40,8 @@ public sealed partial class BillViewerPage : HookComponent
         )
         .Title($"Invoice #{args.BillId}")
         .BackgroundColor(PosColors.Background);
+        page.SetProperty(MauiControls.Shell.TabBarIsVisibleProperty, false);
+        return page;
     }
 
     private async Task ClosePageAsync()

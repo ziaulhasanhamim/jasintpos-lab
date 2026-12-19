@@ -59,11 +59,13 @@ public static class PointerCursorExtensions
 {
     public static T WithHandCursor<T>(this T view) where T : VisualNode, MauiReactor.IView
     {
+#if MACCATALYST || WINDOWS
         view.GestureRecognizers ??= [];
         view.GestureRecognizers.Add(
             new MauiReactor.PointerGestureRecognizer()
                 .OnPointerEntered((Microsoft.Maui.Controls.PointerEventArgs _) => CursorHelper.SetHand())
                 .OnPointerExited((Microsoft.Maui.Controls.PointerEventArgs _) => CursorHelper.SetArrow()));
+#endif
         return view;
     }
 
@@ -73,13 +75,17 @@ public static class PointerCursorExtensions
         view.GestureRecognizers.Add(
             new MauiReactor.TapGestureRecognizer().OnTapped(() =>
             {
+#if MACCATALYST || WINDOWS
                 CursorHelper.SetArrow();
+#endif
                 onTap();
             }));
+#if MACCATALYST || WINDOWS
         view.GestureRecognizers.Add(
             new MauiReactor.PointerGestureRecognizer()
                 .OnPointerEntered((Microsoft.Maui.Controls.PointerEventArgs _) => CursorHelper.SetHand())
                 .OnPointerExited((Microsoft.Maui.Controls.PointerEventArgs _) => CursorHelper.SetArrow()));
+#endif
         return view;
     }
 }
