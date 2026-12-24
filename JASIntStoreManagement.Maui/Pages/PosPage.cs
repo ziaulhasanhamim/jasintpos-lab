@@ -127,6 +127,7 @@ public sealed partial class PosPage : HookComponent
         var (receiptLookupText, setReceiptLookupText) = UseState("");
         var (lookingUpReceipt, setLookingUpReceipt) = UseState(false);
         var (showCheckoutSheet, setShowCheckoutSheet) = UseState(false);
+        var (showMobileFilters, setShowMobileFilters) = UseState(false);
         var (pickerMode, setPickerMode) = UseState<string?>(null);
 
         UseEffect(() =>
@@ -241,6 +242,10 @@ public sealed partial class PosPage : HookComponent
         var customerBal = customerSummary?.Balance ?? options?.Customers.FirstOrDefault(c => c.Id == customerId)?.Balance ?? 0m;
         var categoryName = categoryId is null ? "All Categories" : categories.FirstOrDefault(c => c.Id == categoryId)?.Name ?? "Category";
         var cartByProduct = cart.GroupBy(l => l.Product.Id).ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
+        var catalogRows = UseMemo(
+            () => products.Select(p => new PosCatalogRow(p, cartByProduct.GetValueOrDefault(p.Id))).ToArray(),
+            products,
+            cart);
 
         Action resetSale = () =>
         {
@@ -291,7 +296,8 @@ public sealed partial class PosPage : HookComponent
             search, setSearch,
             () => _ = QuickBarcodeScanAsync(api, locationId, search, products, p => AddProductToCart(p, updateCart, setError), setSearch, setPage, setError),
             categories, categoryId, categoryName, inStockOnly, sortBy, tableView,
-            products, cartByProduct, currency, loading, searching, page, pageSize, totalCount, isCompact,
+            catalogRows, currency, loading, searching, page, pageSize, totalCount, isCompact,
+            showMobileFilters, () => setShowMobileFilters(!showMobileFilters),
             catId => { setCategoryId(catId); setPage(1); },
             () => { setInStockOnly(!inStockOnly); setPage(1); },
             () => setPickerMode("sort"),
@@ -360,15 +366,15 @@ public sealed partial class PosPage : HookComponent
                 setSubmitting, setError, setNotice, OpenBillPage, setOptionsTick, setCatalogTick, catalogTick, resetSale),
             resetSale);
 
-        var pad = isCompact ? 10 : 16;
+        var pad = isCompact ? 8 : 16;
         var mainWorkspace = isCompact
             ? (VisualNode)Grid("*,Auto", "*",
                 catalogPanel.GridRow(0),
                 RenderMobileCheckoutBar(cart, total, currency, submitting, () => setShowCheckoutSheet(true))
                     .GridRow(1)
-                    .Margin(0, 8, 0, 0))
+                    .Margin(0, 6, 0, 0))
                 .GridRow(2)
-                .Margin(pad, 0, pad, 8)
+                .Margin(pad, 0, pad, 6)
             : Grid("*", "1.35*,1*",
                 catalogPanel.GridColumn(0).Margin(0, 0, 12, 0),
                 checkoutRegister.GridColumn(1))
@@ -376,7 +382,7 @@ public sealed partial class PosPage : HookComponent
                 .Margin(pad, 0, pad, 12);
 
         return PosUi.HostPage(Grid("Auto,Auto,*", "*",
-            topBar.GridRow(0).Margin(pad, isCompact ? 8 : 12, pad, 6),
+            topBar.GridRow(0).Margin(pad, isCompact ? 4 : 12, pad, isCompact ? 4 : 6),
 
             (error is not null || notice is not null)
                 ? VStack(
@@ -508,7 +514,7 @@ public sealed partial class PosPage : HookComponent
                         .TextColor(PosColors.TextMuted)
                     : (VisualNode)new MauiReactor.BoxView().HeightRequest(0)
             }.Spacing(6),
-            padding: new Thickness(10, 8),
+            padding: isCompact ? new Thickness(8, 5) : new Thickness(10, 8),
             background: PosColors.SurfaceMuted
         );
     }
@@ -525,8 +531,7 @@ public sealed partial class PosPage : HookComponent
         bool inStockOnly,
         string sortBy,
         bool tableView,
-        IReadOnlyList<SalesProduct> products,
-        Dictionary<int, decimal> cartByProduct,
+        IReadOnlyList<PosCatalogRow> catalogRows,
         string currency,
         bool loading,
         bool searching,
@@ -534,6 +539,8 @@ public sealed partial class PosPage : HookComponent
         int pageSize,
         int totalCount,
         bool isCompact,
+        bool showMobileFilters,
+        Action onToggleMobileFilters,
         Action<int?> onSelectCategory,
         Action onToggleInStock,
         Action onPickSort,
@@ -563,13 +570,13 @@ public sealed partial class PosPage : HookComponent
         ).Orientation(ScrollOrientation.Horizontal);
 
         VisualNode bodyNode;
-        if (loading && products.Count == 0)
+        if (loading && catalogRows.Count == 0)
         {
             bodyNode = new MauiReactor.VStack { PosUi.LoadingBox("Loading branch catalog…") }
                 .VCenter()
                 .GridRow(1);
         }
-        else if (products.Count == 0)
+        else if (catalogRows.Count == 0)
         {
             bodyNode = PosUi.EmptyCard("No matching products", "Scan a barcode or adjust search & category filters.")
                 .VStart()
@@ -577,53 +584,69 @@ public sealed partial class PosPage : HookComponent
         }
         else if (tableView && !isCompact)
         {
-            bodyNode = RenderDenseProductTable(products, cartByProduct, currency, onAddProduct)
+            bodyNode = RenderDenseProductTable(catalogRows, currency, onAddProduct)
                 .GridRow(1);
         }
         else
         {
-            bodyNode = RenderProductGrid(products, cartByProduct, currency, isCompact, onAddProduct)
+            bodyNode = RenderProductGrid(catalogRows, currency, isCompact, onAddProduct)
                 .GridRow(1);
         }
+
+        var activeFilters = (categoryId.HasValue ? 1 : 0) + (inStockOnly ? 1 : 0) + (sortBy != "name" ? 1 : 0);
+        var searchRow = isCompact
+            ? (VisualNode)new MauiReactor.Grid
+            {
+                PosUi.SearchInput(search, v => { onSearchChanged(v); }, "Scan barcode or search…", onBarcodeSubmit)
+                    .GridColumn(0),
+                PosUi.ChipButton(
+                        activeFilters > 0
+                            ? $"Filters ({activeFilters}) {(showMobileFilters ? "▴" : "▾")}"
+                            : $"Filters {(showMobileFilters ? "▴" : "▾")}",
+                        showMobileFilters || activeFilters > 0,
+                        onToggleMobileFilters)
+                    .VCenter()
+                    .Margin(6, 0, 0, 0)
+                    .GridColumn(1)
+            }.Rows("Auto").Columns("*,Auto")
+            : PosUi.SearchInput(search, v => { onSearchChanged(v); }, "Scan barcode or search name / SKU… (Enter to quick-add)", onBarcodeSubmit);
 
         return PosUi.Card(
             new MauiReactor.Grid
             {
                 new MauiReactor.VStack
                 {
-                    PosUi.SearchInput(search, v => { onSearchChanged(v); }, "Scan barcode or search name / SKU… (Enter to quick-add)", onBarcodeSubmit),
-                    filterStrip,
+                    searchRow,
+                    (!isCompact || showMobileFilters)
+                        ? filterStrip
+                        : (VisualNode)new MauiReactor.BoxView().HeightRequest(0),
                     searching
                         ? new MauiReactor.Label("Updating catalog…").FontSize(11).TextColor(PosColors.Primary)
                         : (VisualNode)new MauiReactor.BoxView().HeightRequest(0)
-                }.Spacing(8).GridRow(0).Margin(0, 0, 0, 8),
+                }.Spacing(isCompact ? 5 : 8).GridRow(0).Margin(0, 0, 0, isCompact ? 5 : 8),
 
                 bodyNode,
 
                 PosUi.PaginationBar(page, pageSize, totalCount, onPageChanged, onPageSizeChanged, [12, 18, 30], isCompact)
                     .GridRow(2)
-                    .Margin(0, 8, 0, 0)
+                    .Margin(0, isCompact ? 5 : 8, 0, 0)
             }
             .Rows("Auto,*,Auto")
             .Columns("*"),
-            padding: new Thickness(12)
+            padding: new Thickness(isCompact ? 8 : 12)
         );
     }
 
     private static MauiReactor.CollectionView RenderProductGrid(
-        IReadOnlyList<SalesProduct> products,
-        Dictionary<int, decimal> cartByProduct,
+        IReadOnlyList<PosCatalogRow> catalogRows,
         string currency,
         bool isCompact,
         Action<SalesProduct> onSelect)
     {
         var cols = isCompact ? 2 : 3;
-        var rows = products
-            .Select(p => new PosCatalogRow(p, cartByProduct.GetValueOrDefault(p.Id)))
-            .ToArray();
-
         return new MauiReactor.CollectionView()
-            .ItemsSource(rows, row => RenderProductCard(row.Product, row.InCartQty, currency, isCompact, onSelect))
+            .ItemSizingStrategy(ItemSizingStrategy.MeasureFirstItem)
+            .ItemsSource(catalogRows, row => RenderProductCard(row.Product, row.InCartQty, currency, isCompact, onSelect))
             .ItemsLayout(
                 new MauiReactor.VerticalGridItemsLayout(cols)
                     .HorizontalItemSpacing(8)
@@ -635,57 +658,72 @@ public sealed partial class PosPage : HookComponent
         var outOfStock = !item.IsNonStocked && item.Available <= 0;
         var stockText = item.IsNonStocked ? "Service" : $"{item.Available:0.##} {item.Unit}";
         return PosUi.ClickableCard(
-            new MauiReactor.VStack
+            new MauiReactor.Grid
             {
                 new MauiReactor.Grid
                 {
-                    PosUi.Pill(
-                        stockText,
-                        outOfStock ? PosColors.DangerSoft : PosColors.SurfaceMuted,
-                        outOfStock ? PosColors.DangerText : PosColors.TextSecondary).GridColumn(0),
+                    new MauiReactor.Label(stockText)
+                        .FontSize(10)
+                        .FontAttributes(FontAttributes.Bold)
+                        .TextColor(outOfStock ? PosColors.DangerText : PosColors.TextSecondary)
+                        .BackgroundColor(outOfStock ? PosColors.DangerSoft : PosColors.SurfaceMuted)
+                        .Padding(6, 2)
+                        .HStart()
+                        .VCenter()
+                        .GridColumn(0),
                     inCartQty > 0
-                        ? PosUi.Pill($"×{inCartQty:0.##}", PosColors.Primary, Colors.White).GridColumn(1)
+                        ? new MauiReactor.Label($"×{inCartQty:0.##}")
+                            .FontSize(10)
+                            .FontAttributes(FontAttributes.Bold)
+                            .TextColor(Colors.White)
+                            .BackgroundColor(PosColors.Primary)
+                            .Padding(6, 2)
+                            .VCenter()
+                            .GridColumn(1)
                         : new MauiReactor.BoxView().WidthRequest(0).GridColumn(1)
-                }.Rows("Auto").Columns("*,Auto"),
+                }.Rows("Auto").Columns("*,Auto").GridRow(0),
 
                 new MauiReactor.Label(item.Name)
                     .FontSize(isCompact ? 13 : 14)
                     .FontAttributes(FontAttributes.Bold)
                     .TextColor(PosColors.TextPrimary)
                     .MaxLines(2)
-                    .LineBreakMode(LineBreakMode.TailTruncation),
+                    .LineBreakMode(LineBreakMode.TailTruncation)
+                    .GridRow(1)
+                    .Margin(0, 4, 0, 0),
 
-                new MauiReactor.Label(string.IsNullOrWhiteSpace(item.Barcode) ? $"#{item.Id}" : item.Barcode)
-                    .FontSize(11)
-                    .TextColor(PosColors.TextMuted),
+                new MauiReactor.Grid
+                {
+                    new MauiReactor.Label(string.IsNullOrWhiteSpace(item.Barcode) ? $"#{item.Id}" : item.Barcode)
+                        .FontSize(11)
+                        .TextColor(PosColors.TextMuted)
+                        .LineBreakMode(LineBreakMode.TailTruncation)
+                        .VCenter()
+                        .GridColumn(0),
 
-                new MauiReactor.Label(PosFormat.Money(item.Price, currency))
-                    .FontSize(15)
-                    .FontAttributes(FontAttributes.Bold)
-                    .TextColor(PosColors.Primary)
-            }.Spacing(4),
+                    new MauiReactor.Label(PosFormat.Money(item.Price, currency))
+                        .FontSize(isCompact ? 13 : 14)
+                        .FontAttributes(FontAttributes.Bold)
+                        .TextColor(PosColors.Primary)
+                        .VCenter()
+                        .GridColumn(1)
+                }.Rows("Auto").Columns("*,Auto").GridRow(2).Margin(0, 4, 0, 0)
+            }.Rows("Auto,*,Auto").Columns("*"),
             () => onSelect(item),
-            padding: new Thickness(10),
+            padding: new Thickness(10, 8),
             background: inCartQty > 0 ? PosColors.PrimarySoft : PosColors.Surface,
-            stroke: inCartQty > 0 ? PosColors.PrimaryBorder : PosColors.Border
-        ).WithContextMenu(
-            new PosContextAction($"Add {item.Name} to Cart", () => onSelect(item)),
-            new PosContextAction("Add 5 Units", () => { for (var k = 0; k < 5; k++) onSelect(item); })
-        );
+            stroke: inCartQty > 0 ? PosColors.PrimaryBorder : PosColors.Border,
+            cornerRadius: 12
+        ).HeightRequest(isCompact ? 98 : 108);
     }
 
     private static MauiReactor.CollectionView RenderDenseProductTable(
-        IReadOnlyList<SalesProduct> products,
-        Dictionary<int, decimal> cartByProduct,
+        IReadOnlyList<PosCatalogRow> catalogRows,
         string currency,
-        Action<SalesProduct> onSelect)
-    {
-        var rows = products
-            .Select(p => new PosCatalogRow(p, cartByProduct.GetValueOrDefault(p.Id)))
-            .ToArray();
-
-        return new MauiReactor.CollectionView()
-            .ItemsSource(rows, row =>
+        Action<SalesProduct> onSelect) =>
+        new MauiReactor.CollectionView()
+            .ItemSizingStrategy(ItemSizingStrategy.MeasureFirstItem)
+            .ItemsSource(catalogRows, row =>
             {
                 var captured = row.Product;
                 var inCart = row.InCartQty;
@@ -694,25 +732,45 @@ public sealed partial class PosPage : HookComponent
                     {
                         new MauiReactor.VStack
                         {
-                            new MauiReactor.Label(captured.Name).FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
+                            new MauiReactor.Label(captured.Name)
+                                .FontSize(13)
+                                .FontAttributes(FontAttributes.Bold)
+                                .TextColor(PosColors.TextPrimary)
+                                .LineBreakMode(LineBreakMode.TailTruncation),
                             new MauiReactor.Label($"{captured.Barcode ?? "#" + captured.Id} · Stock: {(captured.IsNonStocked ? "Service" : $"{captured.Available:0.##} {captured.Unit}")}")
-                                .FontSize(11).TextColor(PosColors.TextMuted)
-                        }.GridColumn(0),
+                                .FontSize(11)
+                                .TextColor(PosColors.TextMuted)
+                                .LineBreakMode(LineBreakMode.TailTruncation)
+                        }.VCenter().GridColumn(0),
                         new MauiReactor.HStack
                         {
-                            inCart > 0 ? PosUi.Pill($"×{inCart:0.##}", PosColors.Primary, Colors.White) : new MauiReactor.BoxView().WidthRequest(0),
+                            inCart > 0
+                                ? new MauiReactor.Label($"×{inCart:0.##}")
+                                    .FontSize(11)
+                                    .FontAttributes(FontAttributes.Bold)
+                                    .TextColor(Colors.White)
+                                    .BackgroundColor(PosColors.Primary)
+                                    .Padding(6, 2)
+                                    .VCenter()
+                                : new MauiReactor.BoxView().WidthRequest(0),
                             new MauiReactor.Label(PosFormat.Money(captured.Price, currency))
                                 .FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.Primary).VCenter(),
-                            PosUi.Pill("+ Add", PosColors.PrimarySoft, PosColors.Primary)
+                            new MauiReactor.Label("+ Add")
+                                .FontSize(11)
+                                .FontAttributes(FontAttributes.Bold)
+                                .TextColor(PosColors.Primary)
+                                .BackgroundColor(PosColors.PrimarySoft)
+                                .Padding(8, 4)
+                                .VCenter()
                         }.Spacing(8).VCenter().GridColumn(1)
                     }.Rows("Auto").Columns("*,Auto"),
                     () => onSelect(captured),
                     padding: new Thickness(10, 8),
-                    background: inCart > 0 ? PosColors.PrimarySoft : PosColors.Surface
-                );
+                    background: inCart > 0 ? PosColors.PrimarySoft : PosColors.Surface,
+                    cornerRadius: 10
+                ).HeightRequest(58);
             })
             .ItemsLayout(new MauiReactor.VerticalLinearItemsLayout().ItemSpacing(6));
-    }
 
     // ── Checkout Register ─────────────────────────────────────────────────────
 
@@ -1067,7 +1125,7 @@ public sealed partial class PosPage : HookComponent
                 }.VCenter().GridColumn(0),
                 PosUi.PrimaryButton("Checkout →", onOpenCheckout, !submitting, PosColors.Success).GridColumn(1)
             }.Rows("Auto").Columns("*,Auto"),
-            padding: new Thickness(12, 10),
+            padding: new Thickness(10, 7),
             background: PosColors.SurfaceMuted
         );
 

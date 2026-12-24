@@ -113,6 +113,7 @@ public sealed partial class CatalogPage : HookComponent
         var (importFileName, setImportFileName) = UseState("products.json");
         var (importJson, setImportJson) = UseState("");
         var (importNotes, setImportNotes) = UseState("");
+        var (showMobileFilters, setShowMobileFilters) = UseState(false);
 
         UseEffect(() =>
         {
@@ -187,12 +188,12 @@ public sealed partial class CatalogPage : HookComponent
             ? "All Suppliers"
             : selectedSupplierLabel ?? suppliers.FirstOrDefault(s => s.Id == selectedSupplierId)?.Name ?? "Selected Supplier";
 
-        var hasActiveFilters = !string.IsNullOrWhiteSpace(search)
-            || selectedLocationId is not null
-            || selectedCategoryId is not null
-            || selectedSupplierId is not null
-            || stockFilter != "all"
-            || sortBy != "name";
+        var activeFilterCount = (selectedLocationId is not null ? 1 : 0)
+            + (selectedCategoryId is not null ? 1 : 0)
+            + (selectedSupplierId is not null ? 1 : 0)
+            + (stockFilter != "all" ? 1 : 0)
+            + (sortBy != "name" ? 1 : 0);
+        var hasActiveFilters = !string.IsNullOrWhiteSpace(search) || activeFilterCount > 0;
 
         var createCategoryName = categories.FirstOrDefault(c => c.Id == newCategoryId)?.Name ?? "Select category";
         var createSupplierName = string.IsNullOrWhiteSpace(newSupplierLabel)
@@ -204,28 +205,52 @@ public sealed partial class CatalogPage : HookComponent
             : editSupplierLabel;
         var adjustLocationName = locations.FirstOrDefault(l => l.Id == adjustLocationId)?.Name ?? "Select location";
 
-        var padH = isCompact ? 14 : 20;
-        var headerTitle = VStack(
-            Label("Inventory Catalog")
-                .FontSize(isCompact ? 20 : 22)
-                .FontAttributes(FontAttributes.Bold)
-                .TextColor(PosColors.TextPrimary),
-            Label($"{totalCount} {(totalCount == 1 ? "product" : "products")} · {selectedLocName} · sorted by {SortLabel(sortBy)}")
-                .FontSize(12)
-                .TextColor(PosColors.TextSecondary)
-                .LineBreakMode(LineBreakMode.TailTruncation),
-            ScrollView(
-                HStack(
-                    PosUi.ChipButton("Products", catalogTab == "products", () => setCatalogTab("products")),
-                    PosUi.ChipButton("Categories", catalogTab == "categories", () => setCatalogTab("categories")),
-                    canManage ? PosUi.ChipButton("Attributes", catalogTab == "attributes", () => setCatalogTab("attributes")) : BoxView().WidthRequest(0),
-                    canManage ? PosUi.ChipButton($"Bulk & Labels ({selectedIds.Count})", catalogTab == "bulk", () => setCatalogTab("bulk")) : BoxView().WidthRequest(0),
-                    canManage ? PosUi.ChipButton("JSON Import", catalogTab == "import", () => setCatalogTab("import")) : BoxView().WidthRequest(0),
-                    PosUi.ChipButton("Stock Intelligence", catalogTab == "intelligence", () => setCatalogTab("intelligence")),
-                    PosUi.ChipButton("Valuation", catalogTab == "valuation", () => setCatalogTab("valuation"))
-                ).Spacing(6).Padding(0, 4)
-            ).Orientation(ScrollOrientation.Horizontal)
-        );
+        var padH = isCompact ? 10 : 20;
+        var tabStrip = ScrollView(
+            HStack(
+                PosUi.ChipButton("Products", catalogTab == "products", () => setCatalogTab("products")),
+                PosUi.ChipButton("Categories", catalogTab == "categories", () => setCatalogTab("categories")),
+                canManage ? PosUi.ChipButton("Attributes", catalogTab == "attributes", () => setCatalogTab("attributes")) : BoxView().WidthRequest(0),
+                canManage ? PosUi.ChipButton($"Bulk & Labels ({selectedIds.Count})", catalogTab == "bulk", () => setCatalogTab("bulk")) : BoxView().WidthRequest(0),
+                canManage ? PosUi.ChipButton("JSON Import", catalogTab == "import", () => setCatalogTab("import")) : BoxView().WidthRequest(0),
+                PosUi.ChipButton("Stock Intelligence", catalogTab == "intelligence", () => setCatalogTab("intelligence")),
+                PosUi.ChipButton("Valuation", catalogTab == "valuation", () => setCatalogTab("valuation"))
+            ).Spacing(6).Padding(0, 2)
+        ).Orientation(ScrollOrientation.Horizontal);
+
+        var headerTitle = isCompact
+            ? VStack(
+                Grid("Auto", "*,Auto",
+                    VStack(
+                        Label($"Catalog · {totalCount}")
+                            .FontSize(18)
+                            .FontAttributes(FontAttributes.Bold)
+                            .TextColor(PosColors.TextPrimary),
+                        Label($"{selectedLocName} · {SortLabel(sortBy)}")
+                            .FontSize(11)
+                            .TextColor(PosColors.TextMuted)
+                            .LineBreakMode(LineBreakMode.TailTruncation)
+                    ).Spacing(1).VCenter().GridColumn(0),
+                    HStack(
+                        PosUi.SecondaryButton("↻", () => setReloadTick(reloadTick + 1), !loading),
+                        canManage
+                            ? PosUi.PrimaryButton("+ New", () => setShowCreateModal(true))
+                            : BoxView().WidthRequest(0)
+                    ).Spacing(6).VCenter().GridColumn(1)
+                ),
+                tabStrip
+              ).Spacing(6)
+            : VStack(
+                Label("Inventory Catalog")
+                    .FontSize(22)
+                    .FontAttributes(FontAttributes.Bold)
+                    .TextColor(PosColors.TextPrimary),
+                Label($"{totalCount} {(totalCount == 1 ? "product" : "products")} · {selectedLocName} · sorted by {SortLabel(sortBy)}")
+                    .FontSize(12)
+                    .TextColor(PosColors.TextSecondary)
+                    .LineBreakMode(LineBreakMode.TailTruncation),
+                tabStrip
+              ).Spacing(2);
         var headerActions = HStack(
             PosUi.SecondaryButton("Refresh", () => setReloadTick(reloadTick + 1), !loading),
             canManage
@@ -233,10 +258,12 @@ public sealed partial class CatalogPage : HookComponent
                 : BoxView().WidthRequest(0)
         ).Spacing(8);
 
+        var showExpandedFilters = !isCompact || showMobileFilters;
+
         return PosUi.HostPage(Grid("*", "*",
             Grid("Auto,Auto,Auto,Auto,Auto,*,Auto", "*",
                 (isCompact
-                    ? (VisualNode)VStack(headerTitle, headerActions).Spacing(8).GridRow(0).Margin(padH, 12, padH, 8)
+                    ? (VisualNode)headerTitle.GridRow(0).Margin(padH, 6, padH, 4)
                     : Grid("Auto", "*,Auto",
                         headerTitle.GridColumn(0),
                         headerActions.GridColumn(1)
@@ -246,25 +273,65 @@ public sealed partial class CatalogPage : HookComponent
                     ? (VisualNode)VStack(
                         error is not null ? PosUi.Banner(error, isError: true, () => setError(null)) : BoxView().HeightRequest(0),
                         notice is not null ? PosUi.Banner(notice, isError: false, () => setNotice(null)) : BoxView().HeightRequest(0)
-                      ).Spacing(6).GridRow(1).Margin(padH, 0, padH, 8)
+                      ).Spacing(6).GridRow(1).Margin(padH, 0, padH, 6)
                     : BoxView().HeightRequest(0).GridRow(1),
 
                 VStack(
-                    Grid("Auto", "*,Auto",
+                    Grid("Auto", isCompact ? "*,Auto,Auto" : "*,Auto",
                         PosUi.SearchInput(search, v => { setSearch(v); setPage(1); },
-                            "Search item name, barcode, category, supplier, or ID…").GridColumn(0),
+                            isCompact ? "Search name, barcode, ID…" : "Search item name, barcode, category, supplier, or ID…").GridColumn(0),
+
+                        isCompact
+                            ? PosUi.ChipButton(
+                                    activeFilterCount > 0
+                                        ? $"Filters ({activeFilterCount}) {(showMobileFilters ? "▴" : "▾")}"
+                                        : $"Filters {(showMobileFilters ? "▴" : "▾")}",
+                                    showMobileFilters || activeFilterCount > 0,
+                                    () => setShowMobileFilters(!showMobileFilters))
+                                .VCenter()
+                                .Margin(6, 0, 0, 0)
+                                .GridColumn(1)
+                            : BoxView().WidthRequest(0),
 
                         hasActiveFilters
                             ? PosUi.SecondaryButton("Reset", () => ClearAllFilters(
                                 setSearch, setSelectedLocationId, setSelectedCategoryId,
                                 setSelectedSupplierId, setSelectedSupplierLabel, setStockFilter, setSortBy, setPage))
-                                .GridColumn(1).Margin(8, 0, 0, 0)
-                            : BoxView().WidthRequest(0).GridColumn(1)
+                                .GridColumn(isCompact ? 2 : 1).Margin(6, 0, 0, 0)
+                            : BoxView().WidthRequest(0).GridColumn(isCompact ? 2 : 1)
                     ),
 
-                    isCompact
-                        ? VStack(
-                            Grid("Auto", "*,*",
+                    showExpandedFilters
+                        ? (isCompact
+                            ? VStack(
+                                Grid("Auto", "*,*",
+                                    PosUi.SelectorField(
+                                        "Location",
+                                        selectedLocName,
+                                        null,
+                                        () => setPickerMode("filter-location"),
+                                        selectedLocationId is not null ? () => { setSelectedLocationId(null); setPage(1); } : null,
+                                        selectedLocationId is not null)
+                                        .GridColumn(0).Margin(0, 0, 4, 0),
+
+                                    PosUi.SelectorField(
+                                        "Category",
+                                        selectedCatName,
+                                        null,
+                                        () => setPickerMode("filter-category"),
+                                        selectedCategoryId is not null ? () => { setSelectedCategoryId(null); setPage(1); } : null,
+                                        selectedCategoryId is not null)
+                                        .GridColumn(1).Margin(4, 0, 0, 0)
+                                ),
+                                PosUi.SelectorField(
+                                    "Supplier",
+                                    selectedSupName,
+                                    null,
+                                    () => setPickerMode("filter-supplier"),
+                                    selectedSupplierId is not null ? () => { setSelectedSupplierId(null); setSelectedSupplierLabel(null); setPage(1); } : null,
+                                    selectedSupplierId is not null)
+                              ).Spacing(6)
+                            : Grid("Auto", "*,*,*",
                                 PosUi.SelectorField(
                                     "Location",
                                     selectedLocName,
@@ -272,7 +339,7 @@ public sealed partial class CatalogPage : HookComponent
                                     () => setPickerMode("filter-location"),
                                     selectedLocationId is not null ? () => { setSelectedLocationId(null); setPage(1); } : null,
                                     selectedLocationId is not null)
-                                    .GridColumn(0).Margin(0, 0, 4, 0),
+                                    .GridColumn(0).Margin(0, 0, 5, 0),
 
                                 PosUi.SelectorField(
                                     "Category",
@@ -281,81 +348,59 @@ public sealed partial class CatalogPage : HookComponent
                                     () => setPickerMode("filter-category"),
                                     selectedCategoryId is not null ? () => { setSelectedCategoryId(null); setPage(1); } : null,
                                     selectedCategoryId is not null)
-                                    .GridColumn(1).Margin(4, 0, 0, 0)
-                            ),
-                            PosUi.SelectorField(
-                                "Supplier",
-                                selectedSupName,
-                                null,
-                                () => setPickerMode("filter-supplier"),
-                                selectedSupplierId is not null ? () => { setSelectedSupplierId(null); setSelectedSupplierLabel(null); setPage(1); } : null,
-                                selectedSupplierId is not null)
-                          ).Spacing(6)
-                        : Grid("Auto", "*,*,*",
-                            PosUi.SelectorField(
-                                "Location",
-                                selectedLocName,
-                                null,
-                                () => setPickerMode("filter-location"),
-                                selectedLocationId is not null ? () => { setSelectedLocationId(null); setPage(1); } : null,
-                                selectedLocationId is not null)
-                                .GridColumn(0).Margin(0, 0, 5, 0),
+                                    .GridColumn(1).Margin(3, 0, 3, 0),
 
-                            PosUi.SelectorField(
-                                "Category",
-                                selectedCatName,
-                                null,
-                                () => setPickerMode("filter-category"),
-                                selectedCategoryId is not null ? () => { setSelectedCategoryId(null); setPage(1); } : null,
-                                selectedCategoryId is not null)
-                                .GridColumn(1).Margin(3, 0, 3, 0),
+                                PosUi.SelectorField(
+                                    "Supplier",
+                                    selectedSupName,
+                                    null,
+                                    () => setPickerMode("filter-supplier"),
+                                    selectedSupplierId is not null ? () => { setSelectedSupplierId(null); setSelectedSupplierLabel(null); setPage(1); } : null,
+                                    selectedSupplierId is not null)
+                                    .GridColumn(2).Margin(5, 0, 0, 0)
+                            ))
+                        : BoxView().HeightRequest(0)
+                ).Spacing(6).GridRow(2).Margin(padH, 0, padH, isCompact ? 4 : 8),
 
-                            PosUi.SelectorField(
-                                "Supplier",
-                                selectedSupName,
-                                null,
-                                () => setPickerMode("filter-supplier"),
-                                selectedSupplierId is not null ? () => { setSelectedSupplierId(null); setSelectedSupplierLabel(null); setPage(1); } : null,
-                                selectedSupplierId is not null)
-                                .GridColumn(2).Margin(5, 0, 0, 0)
-                        )
-                ).Spacing(8).GridRow(2).Margin(padH, 0, padH, 8),
+                showExpandedFilters
+                    ? ScrollView(
+                        HStack(
+                            new[]
+                            {
+                                ("all", "All Stock", PosColors.Primary),
+                                ("in-stock", "In Stock", PosColors.Success),
+                                ("low-stock", "Low Stock", PosColors.Warning),
+                                ("out-of-stock", "Out of Stock", PosColors.Danger),
+                                ("non-stocked", "Services", PosColors.Info)
+                            }.Select(f => PosUi.ChipButton(f.Item2, stockFilter == f.Item1, () =>
+                            {
+                                setStockFilter(f.Item1);
+                                setPage(1);
+                            }, f.Item3)).ToArray()
+                        ).Spacing(6).Padding(0, 2)
+                      ).Orientation(ScrollOrientation.Horizontal).GridRow(3).Margin(padH, 0, padH, 6)
+                    : BoxView().HeightRequest(0).GridRow(3),
 
-                ScrollView(
-                    HStack(
-                        new[]
-                        {
-                            ("all", "All Stock", PosColors.Primary),
-                            ("in-stock", "In Stock", PosColors.Success),
-                            ("low-stock", "Low Stock", PosColors.Warning),
-                            ("out-of-stock", "Out of Stock", PosColors.Danger),
-                            ("non-stocked", "Services", PosColors.Info)
-                        }.Select(f => PosUi.ChipButton(f.Item2, stockFilter == f.Item1, () =>
-                        {
-                            setStockFilter(f.Item1);
-                            setPage(1);
-                        }, f.Item3)).ToArray()
-                    ).Spacing(6).Padding(0, 2)
-                ).Orientation(ScrollOrientation.Horizontal).GridRow(3).Margin(padH, 0, padH, 6),
-
-                ScrollView(
-                    HStack(
-                        new[]
-                        {
-                            ("name", "Name A–Z"),
-                            ("name-desc", "Name Z–A"),
-                            ("price", "Price ↑"),
-                            ("price-desc", "Price ↓"),
-                            ("quantity", "Stock ↑"),
-                            ("quantity-desc", "Stock ↓"),
-                            ("id-desc", "Newest")
-                        }.Select(s => PosUi.ChipButton(s.Item2, sortBy == s.Item1, () =>
-                        {
-                            setSortBy(s.Item1);
-                            setPage(1);
-                        })).ToArray()
-                    ).Spacing(6).Padding(0, 2)
-                ).Orientation(ScrollOrientation.Horizontal).GridRow(4).Margin(padH, 0, padH, 8),
+                showExpandedFilters
+                    ? ScrollView(
+                        HStack(
+                            new[]
+                            {
+                                ("name", "Name A–Z"),
+                                ("name-desc", "Name Z–A"),
+                                ("price", "Price ↑"),
+                                ("price-desc", "Price ↓"),
+                                ("quantity", "Stock ↑"),
+                                ("quantity-desc", "Stock ↓"),
+                                ("id-desc", "Newest")
+                            }.Select(s => PosUi.ChipButton(s.Item2, sortBy == s.Item1, () =>
+                            {
+                                setSortBy(s.Item1);
+                                setPage(1);
+                            })).ToArray()
+                        ).Spacing(6).Padding(0, 2)
+                      ).Orientation(ScrollOrientation.Horizontal).GridRow(4).Margin(padH, 0, padH, 6)
+                    : BoxView().HeightRequest(0).GridRow(4),
 
                 catalogTab == "products"
                     ? (loading && items.Count == 0
@@ -363,6 +408,7 @@ public sealed partial class CatalogPage : HookComponent
                         : items.Count == 0
                             ? PosUi.EmptyCard("No matching items", "Try clearing filters or selecting All Locations.").VStart().Margin(padH, 0).GridRow(5)
                             : CollectionView()
+                                .ItemSizingStrategy(ItemSizingStrategy.MeasureFirstItem)
                                 .ItemsSource(items, item => RenderItemRow(item, currency, isCompact, () =>
                                     _ = OpenDetailAsync(
                                         api, item, selectedLocationId, locations, adjustLocationId,
@@ -370,8 +416,8 @@ public sealed partial class CatalogPage : HookComponent
                                         setEditName, setEditBarcode, setEditPrice, setEditCost, setEditReorder, setEditDescription,
                                         setEditCategoryId, setEditSupplierId, setEditSupplierLabel,
                                         setAdjustLocationId, setAdjustQtyText, setAdjustNotes, setError)))
-                                .ItemsLayout(new MauiReactor.VerticalLinearItemsLayout().ItemSpacing(8))
-                                .Margin(padH, 0, padH, 8)
+                                .ItemsLayout(new MauiReactor.VerticalLinearItemsLayout().ItemSpacing(6))
+                                .Margin(padH, 0, padH, 4)
                                 .GridRow(5))
                     : ScrollView(
                         catalogTab switch
@@ -412,7 +458,7 @@ public sealed partial class CatalogPage : HookComponent
                     newSize => { setPageSize(newSize); setPage(1); },
                     [15, 30, 50],
                     isCompact)
-                    .GridRow(6).Margin(padH, 8, padH, isCompact ? 10 : 14)
+                    .GridRow(6).Margin(padH, 4, padH, isCompact ? 6 : 14)
             ),
 
             detailModalOpen
@@ -1508,50 +1554,55 @@ public sealed partial class CatalogPage : HookComponent
         var isLow = !item.IsNonStocked && !isZero && item.ReorderLevel > 0 && item.Stock <= item.ReorderLevel;
         var stockBg = item.IsNonStocked ? PosColors.InfoSoft : (isZero ? PosColors.DangerSoft : (isLow ? PosColors.WarningSoft : PosColors.SuccessSoft));
         var stockFg = item.IsNonStocked ? PosColors.InfoText : (isZero ? PosColors.DangerText : (isLow ? PosColors.WarningText : PosColors.SuccessText));
-        var stockText = item.IsNonStocked ? "Non-Stocked" : $"{item.Stock:0.##} {item.Unit}";
+        var stockText = item.IsNonStocked ? "Service" : $"{item.Stock:0.##} {item.Unit}";
+        var metaText = $"{item.Category ?? "General"} · {item.Supplier} · {(string.IsNullOrWhiteSpace(item.Barcode) ? $"#{item.Id}" : item.Barcode)}";
 
         if (isCompact)
         {
             return PosUi.ClickableCard(
-                new MauiReactor.VStack
+                new MauiReactor.Grid
                 {
-                    new MauiReactor.Grid
-                    {
-                        new MauiReactor.Label(item.Name)
-                            .FontSize(14)
-                            .FontAttributes(FontAttributes.Bold)
-                            .TextColor(PosColors.TextPrimary)
-                            .LineBreakMode(LineBreakMode.TailTruncation)
-                            .GridColumn(0),
-                        new MauiReactor.Label(PosFormat.Money(item.Price, currency))
-                            .FontSize(14)
-                            .FontAttributes(FontAttributes.Bold)
-                            .TextColor(PosColors.Primary)
-                            .VCenter()
-                            .GridColumn(1).Margin(8, 0, 0, 0)
-                    }.Rows("Auto").Columns("*,Auto"),
+                    new MauiReactor.Label(item.Name)
+                        .FontSize(14)
+                        .FontAttributes(FontAttributes.Bold)
+                        .TextColor(PosColors.TextPrimary)
+                        .LineBreakMode(LineBreakMode.TailTruncation)
+                        .VCenter()
+                        .GridRow(0)
+                        .GridColumn(0),
 
-                    new MauiReactor.Grid
-                    {
-                        new MauiReactor.VStack
-                        {
-                            new MauiReactor.Label($"{item.Category ?? "General"} · {item.Supplier}")
-                                .FontSize(12)
-                                .TextColor(PosColors.TextSecondary)
-                                .LineBreakMode(LineBreakMode.TailTruncation),
-                            new MauiReactor.Label(string.IsNullOrWhiteSpace(item.Barcode) ? $"ID #{item.Id}" : $"{item.Barcode} · #{item.Id}")
-                                .FontSize(11)
-                                .TextColor(PosColors.TextMuted)
-                        }.Spacing(1).GridColumn(0),
+                    new MauiReactor.Label(PosFormat.Money(item.Price, currency))
+                        .FontSize(14)
+                        .FontAttributes(FontAttributes.Bold)
+                        .TextColor(PosColors.Primary)
+                        .VCenter()
+                        .Margin(8, 0, 0, 0)
+                        .GridRow(0)
+                        .GridColumn(1),
 
-                        PosUi.Pill(stockText, stockBg, stockFg, fontSize: 10)
-                            .VCenter()
-                            .GridColumn(1)
-                    }.Rows("Auto").Columns("*,Auto")
-                }.Spacing(4),
+                    new MauiReactor.Label(metaText)
+                        .FontSize(11)
+                        .TextColor(PosColors.TextSecondary)
+                        .LineBreakMode(LineBreakMode.TailTruncation)
+                        .VCenter()
+                        .GridRow(1)
+                        .GridColumn(0),
+
+                    new MauiReactor.Label(stockText)
+                        .FontSize(10)
+                        .FontAttributes(FontAttributes.Bold)
+                        .TextColor(stockFg)
+                        .BackgroundColor(stockBg)
+                        .Padding(7, 3)
+                        .VCenter()
+                        .Margin(8, 0, 0, 0)
+                        .GridRow(1)
+                        .GridColumn(1)
+                }.Rows("Auto,Auto").Columns("*,Auto").RowSpacing(4),
                 onTap,
-                padding: new Thickness(12, 10)
-            );
+                padding: new Thickness(12, 9),
+                cornerRadius: 12
+            ).HeightRequest(66);
         }
 
         return PosUi.ClickableCard(
@@ -1564,18 +1615,30 @@ public sealed partial class CatalogPage : HookComponent
                         new MauiReactor.Label(item.Name)
                             .FontSize(14)
                             .FontAttributes(FontAttributes.Bold)
-                            .TextColor(PosColors.TextPrimary),
+                            .TextColor(PosColors.TextPrimary)
+                            .LineBreakMode(LineBreakMode.TailTruncation),
                         item.Category is not null
-                            ? PosUi.Pill(item.Category, PosColors.SurfaceMuted, PosColors.TextSecondary)
+                            ? new MauiReactor.Label(item.Category)
+                                .FontSize(11)
+                                .FontAttributes(FontAttributes.Bold)
+                                .TextColor(PosColors.TextSecondary)
+                                .BackgroundColor(PosColors.SurfaceMuted)
+                                .Padding(7, 2)
                             : new MauiReactor.BoxView().WidthRequest(0),
                         isLow
-                            ? PosUi.Pill("LOW", PosColors.WarningSoft, PosColors.WarningText, fontSize: 10)
+                            ? new MauiReactor.Label("LOW")
+                                .FontSize(10)
+                                .FontAttributes(FontAttributes.Bold)
+                                .TextColor(PosColors.WarningText)
+                                .BackgroundColor(PosColors.WarningSoft)
+                                .Padding(6, 2)
                             : new MauiReactor.BoxView().WidthRequest(0)
                     }.Spacing(8),
                     new MauiReactor.Label($"{item.Supplier}{(string.IsNullOrWhiteSpace(item.Barcode) ? $" · #{item.Id}" : $" · {item.Barcode} · #{item.Id}")}")
                         .FontSize(12)
                         .TextColor(PosColors.TextSecondary)
-                }.Spacing(3).GridColumn(0),
+                        .LineBreakMode(LineBreakMode.TailTruncation)
+                }.Spacing(3).VCenter().GridColumn(0),
 
                 new MauiReactor.VStack
                 {
@@ -1592,14 +1655,19 @@ public sealed partial class CatalogPage : HookComponent
                         : new MauiReactor.BoxView().HeightRequest(0)
                 }.VCenter().GridColumn(1).Margin(12, 0),
 
-                PosUi.Pill(stockText, stockBg, stockFg)
+                new MauiReactor.Label(stockText)
+                    .FontSize(11)
+                    .FontAttributes(FontAttributes.Bold)
+                    .TextColor(stockFg)
+                    .BackgroundColor(stockBg)
+                    .Padding(9, 4)
                     .VCenter()
                     .GridColumn(2)
             }.Rows("Auto").Columns("*,Auto,Auto"),
             onTap,
-            padding: new Thickness(14, 12)
-        ).WithContextMenu(
-            new PosContextAction($"Inspect / Edit {item.Name}", onTap));
+            padding: new Thickness(14, 10),
+            cornerRadius: 12
+        ).HeightRequest(68);
     }
 
     private static VisualNode RenderDetailModal(

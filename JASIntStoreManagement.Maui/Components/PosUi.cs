@@ -627,25 +627,68 @@ public static class PosUi
 
         if (isCompact)
         {
+            var nextSize = sizes[(Array.IndexOf(sizes, pageSize) + 1) % sizes.Length];
+            var compactInfo = totalCount == 0
+                ? "0 items"
+                : $"{startItem}–{endItem}/{totalCount} · P{currentPage}/{totalPages}";
+
             return Card(
-                new MauiReactor.VStack
+                new MauiReactor.Grid
                 {
-                    new MauiReactor.Grid
-                    {
-                        new MauiReactor.Label(infoText)
+                    new MauiReactor.Border(
+                        new MauiReactor.Label("‹ Prev")
                             .FontSize(12)
                             .FontAttributes(FontAttributes.Bold)
-                            .TextColor(PosColors.TextSecondary)
+                            .TextColor(currentPage > 1 ? PosColors.TextPrimary : PosColors.TextMuted)
                             .VCenter()
-                            .GridColumn(0),
-                        onPageSizeChanged is not null
-                            ? sizeRow.GridColumn(1)
-                            : new MauiReactor.BoxView().WidthRequest(0).GridColumn(1)
-                    }.Rows("Auto").Columns("*,Auto"),
+                            .HCenter()
+                    )
+                    .StrokeShape(new RoundRectangle().CornerRadius(8))
+                    .Stroke(PosColors.Border)
+                    .StrokeThickness(1)
+                    .BackgroundColor(PosColors.Surface)
+                    .Padding(10, 6)
+                    .Opacity(currentPage > 1 ? 1 : 0.45)
+                    .OnClickableTap(() => { if (currentPage > 1) onPageChanged(currentPage - 1); })
+                    .GridColumn(0),
 
-                    controlsRow.HCenter()
-                }.Spacing(8),
-                padding: new Thickness(10, 8),
+                    new MauiReactor.HStack
+                    {
+                        new MauiReactor.Label(compactInfo)
+                            .FontSize(11)
+                            .FontAttributes(FontAttributes.Bold)
+                            .TextColor(PosColors.TextSecondary)
+                            .VCenter(),
+                        onPageSizeChanged is not null
+                            ? new MauiReactor.Label($"{pageSize}/pg")
+                                .FontSize(11)
+                                .FontAttributes(FontAttributes.Bold)
+                                .TextColor(PosColors.Primary)
+                                .BackgroundColor(PosColors.PrimarySoft)
+                                .Padding(6, 3)
+                                .VCenter()
+                                .OnClickableTap(() => onPageSizeChanged(nextSize))
+                            : new MauiReactor.BoxView().WidthRequest(0)
+                    }.Spacing(6).HCenter().VCenter().GridColumn(1),
+
+                    new MauiReactor.Border(
+                        new MauiReactor.Label("Next ›")
+                            .FontSize(12)
+                            .FontAttributes(FontAttributes.Bold)
+                            .TextColor(currentPage < totalPages ? PosColors.TextPrimary : PosColors.TextMuted)
+                            .VCenter()
+                            .HCenter()
+                    )
+                    .StrokeShape(new RoundRectangle().CornerRadius(8))
+                    .Stroke(PosColors.Border)
+                    .StrokeThickness(1)
+                    .BackgroundColor(PosColors.Surface)
+                    .Padding(10, 6)
+                    .Opacity(currentPage < totalPages ? 1 : 0.45)
+                    .OnClickableTap(() => { if (currentPage < totalPages) onPageChanged(currentPage + 1); })
+                    .GridColumn(2)
+                }.Rows("Auto").Columns("Auto,*,Auto"),
+                padding: new Thickness(8, 5),
                 background: PosColors.SurfaceMuted
             );
         }

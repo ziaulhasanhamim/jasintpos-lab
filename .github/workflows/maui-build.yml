@@ -55,18 +55,61 @@ jobs:
           global-json-file: global.json
       - name: Install Windows MAUI workload
         run: dotnet workload install maui-windows
-      - name: Build Windows App
+      - name: Build Windows App (Self-Contained)
         run: |
           dotnet publish JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj `
             -f net11.0-windows10.0.19041.0 -c Release `
             -p:TargetFrameworks=net11.0-windows10.0.19041.0 `
             -p:RuntimeIdentifier=win-x64 `
+            -p:SelfContained=true `
+            -p:WindowsPackageType=None `
+            -p:WindowsAppSDKSelfContained=true `
+            -p:PublishReadyToRun=true `
             -p:PosServerUrl="https://jasintpos-lab.onrender.com" `
-            -o artifacts/windows
+            -o artifacts/windows-app
+      - name: Package Standalone Windows Installer & Portable Zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts/windows | Out-Null
+          $exe = Get-ChildItem -Path artifacts/windows-app -Filter *.exe | Select-Object -First 1
+          if (-not $exe) { throw "No .exe found in artifacts/windows-app" }
+          $exeName = $exe.Name
+          Compress-Archive -Path artifacts/windows-app/* -DestinationPath artifacts/windows/jaspos-windows-x64.zip -Force
+
+          $issLines = @(
+            '[Setup]'
+            'AppName=JAS POS'
+            'AppVersion=0.1.0'
+            'AppPublisher=JAS International'
+            'DefaultDirName={localappdata}\Programs\JAS POS'
+            'DisableProgramGroupPage=yes'
+            'PrivilegesRequired=lowest'
+            'OutputDir=artifacts\windows'
+            'OutputBaseFilename=jaspos-windows-x64-setup'
+            'Compression=lzma2'
+            'SolidCompression=yes'
+            'WizardStyle=modern'
+            ''
+            '[Tasks]'
+            'Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"'
+            ''
+            '[Files]'
+            'Source: "artifacts\windows-app\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs'
+            ''
+            '[Icons]'
+            ('Name: "{autoprograms}\JAS POS"; Filename: "{app}\' + $exeName + '"')
+            ('Name: "{autodesktop}\JAS POS"; Filename: "{app}\' + $exeName + '"; Tasks: desktopicon')
+            ''
+            '[Run]'
+            ('Filename: "{app}\' + $exeName + '"; Description: "Launch JAS POS"; Flags: nowait postinstall skipifsilent')
+          )
+          $issLines | Set-Content -Path jaspos-setup.iss -Encoding UTF8
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q jaspos-setup.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed with exit code $LASTEXITCODE" }
       - uses: actions/upload-artifact@v4
         with:
           name: jaspos-windows-x64
-          path: artifacts/windows
+          path: artifacts/windows/*
 
   build-apple:
     name: macOS Catalyst & iOS

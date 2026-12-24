@@ -94,7 +94,16 @@ jobs:
           APK_FILE=$(find release-downloads/jaspos-android-arm64 -name "*.apk" | head -n 1)
           cp "$APK_FILE" "release-assets/jaspos-${TAG}-android-arm64.apk"
 
-          (cd release-downloads/jaspos-windows-x64 && zip -rq "../../release-assets/jaspos-${TAG}-windows-x64.zip" .)
+          WIN_SETUP=$(find release-downloads/jaspos-windows-x64 -name "*setup*.exe" | head -n 1)
+          if [ -n "$WIN_SETUP" ]; then
+            cp "$WIN_SETUP" "release-assets/jaspos-${TAG}-windows-x64-setup.exe"
+          fi
+          WIN_ZIP=$(find release-downloads/jaspos-windows-x64 -name "*.zip" | head -n 1)
+          if [ -n "$WIN_ZIP" ]; then
+            cp "$WIN_ZIP" "release-assets/jaspos-${TAG}-windows-x64.zip"
+          else
+            (cd release-downloads/jaspos-windows-x64 && zip -rq "../../release-assets/jaspos-${TAG}-windows-x64.zip" .)
+          fi
 
           cp release-downloads/jaspos-apple-builds/jaspos-maccatalyst.app.zip "release-assets/jaspos-${TAG}-maccatalyst.app.zip"
           cp release-downloads/jaspos-apple-builds/jaspos-ios-simulator-unsigned.app.zip "release-assets/jaspos-${TAG}-ios-simulator-unsigned.app.zip"
