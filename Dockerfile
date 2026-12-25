@@ -15,6 +15,7 @@ COPY global.json ./
 COPY JASIntStoreManagement.sln .
 COPY JASIntStoreManagement/JASIntStoreManagement.csproj JASIntStoreManagement/
 COPY JASIntStoreManagement.Client/JASIntStoreManagement.Client.csproj JASIntStoreManagement.Client/
+COPY JASIntStoreManagement.Shared/JASIntStoreManagement.Shared.csproj JASIntStoreManagement.Shared/
 COPY tests/JASIntStoreManagement.Tests.Unit/JASIntStoreManagement.Tests.Unit.csproj tests/JASIntStoreManagement.Tests.Unit/
 COPY tests/JASIntStoreManagement.Tests.Integration/JASIntStoreManagement.Tests.Integration.csproj tests/JASIntStoreManagement.Tests.Integration/
 

@@ -10,5 +10,6 @@
   </Folder>
   <Project Path="JASIntStoreManagement.Client/JASIntStoreManagement.Client.csproj" />
   <Project Path="JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj" />
+  <Project Path="JASIntStoreManagement.Shared/JASIntStoreManagement.Shared.csproj" />
   <Project Path="JASIntStoreManagement/JASIntStoreManagement.csproj" />
 </Solution>

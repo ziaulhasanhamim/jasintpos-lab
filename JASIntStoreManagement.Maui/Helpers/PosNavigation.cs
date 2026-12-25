@@ -42,7 +42,7 @@ public static class PosNavigation
                 "catalog" => shell.GoToAsync<CatalogPage>(),
                 "receiving" => shell.GoToAsync<ReceivingPage>(),
                 "stockops" => shell.GoToAsync<StockOperationsPage>(),
-                "finance" => shell.GoToAsync<FinancePage>(),
+                "finance" => shell.GoToAsync<Pages.FinancePage>(),
                 "parties" => shell.GoToAsync<PartiesPage>(),
                 "reports" => shell.GoToAsync<ReportsPage>(),
                 "admin" => shell.GoToAsync<AdminPage>(),

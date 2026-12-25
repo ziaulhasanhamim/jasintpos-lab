@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.Components.Authorization;
-using JASIntStoreManagement.Client.DTOs;
+using JASIntStoreManagement.Shared.DTOs;
 using JASIntStoreManagement.Client.Services;
 
 namespace JASIntStoreManagement.Services;

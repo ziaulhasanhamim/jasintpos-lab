@@ -2,9 +2,9 @@
 @attribute [Authorize(Policy = AppPolicies.ViewFinancialReports)]
 @attribute [StreamRendering]
 @using System.Security.Claims
-@using JASIntStoreManagement.Client.DTOs
-@using JASIntStoreManagement.Client.Enums
-@using JASIntStoreManagement.Client.Security
+@using JASIntStoreManagement.Shared.DTOs
+@using JASIntStoreManagement.Shared.Enums
+@using JASIntStoreManagement.Shared.Security
 @using JASIntStoreManagement.Services
 @inject ExpenseReportService ReportService
 @inject ClosingService ClosingService

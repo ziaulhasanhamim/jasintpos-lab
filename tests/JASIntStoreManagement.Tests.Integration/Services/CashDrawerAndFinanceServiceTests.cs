@@ -2,8 +2,8 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using JASIntStoreManagement.Client.DTOs;
-using JASIntStoreManagement.Client.Enums;
+using JASIntStoreManagement.Shared.DTOs;
+using JASIntStoreManagement.Shared.Enums;
 using JASIntStoreManagement.Persistence;
 using JASIntStoreManagement.Persistence.Entities;
 using JASIntStoreManagement.Services;
@@ -1978,14 +1978,14 @@ public class CashDrawerAndFinanceServiceTests : PosIntegrationTestBase
             var granted = new HashSet<(string RoleName, string PolicyName)>();
             foreach (var row in originalMatrix)
             {
-                if (row.CashierGranted) granted.Add((JASIntStoreManagement.Client.Security.AppRoles.InventoryManager, row.PolicyName));
-                if (row.SalesAssociateGranted) granted.Add((JASIntStoreManagement.Client.Security.AppRoles.SalesAssociate, row.PolicyName));
-                if (row.InventoryViewerGranted) granted.Add((JASIntStoreManagement.Client.Security.AppRoles.InventoryViewer, row.PolicyName));
+                if (row.CashierGranted) granted.Add((JASIntStoreManagement.Shared.Security.AppRoles.InventoryManager, row.PolicyName));
+                if (row.SalesAssociateGranted) granted.Add((JASIntStoreManagement.Shared.Security.AppRoles.SalesAssociate, row.PolicyName));
+                if (row.InventoryViewerGranted) granted.Add((JASIntStoreManagement.Shared.Security.AppRoles.InventoryViewer, row.PolicyName));
             }
-            granted.Add((JASIntStoreManagement.Client.Security.AppRoles.SalesAssociate, JASIntStoreManagement.Security.AppPolicies.RecordExpense));
-            granted.Add((JASIntStoreManagement.Client.Security.AppRoles.SalesAssociate, JASIntStoreManagement.Security.AppPolicies.ManagePayroll));
-            granted.Add((JASIntStoreManagement.Client.Security.AppRoles.SalesAssociate, JASIntStoreManagement.Security.AppPolicies.ManagePaymentClearing));
-            granted.Add((JASIntStoreManagement.Client.Security.AppRoles.SalesAssociate, JASIntStoreManagement.Security.AppPolicies.ViewFinancialReports));
+            granted.Add((JASIntStoreManagement.Shared.Security.AppRoles.SalesAssociate, JASIntStoreManagement.Security.AppPolicies.RecordExpense));
+            granted.Add((JASIntStoreManagement.Shared.Security.AppRoles.SalesAssociate, JASIntStoreManagement.Security.AppPolicies.ManagePayroll));
+            granted.Add((JASIntStoreManagement.Shared.Security.AppRoles.SalesAssociate, JASIntStoreManagement.Security.AppPolicies.ManagePaymentClearing));
+            granted.Add((JASIntStoreManagement.Shared.Security.AppRoles.SalesAssociate, JASIntStoreManagement.Security.AppPolicies.ViewFinancialReports));
             await JASIntStoreManagement.Security.RolePermissionService.SaveMatrixAsync(db, 1, granted);
 
             var empId = await employees.SaveAsync(SalesUser, new EmployeeInput { Name = $"Custom Staff {Guid.NewGuid():N}"[..24], MonthlySalary = 15000m });
@@ -2008,9 +2008,9 @@ public class CashDrawerAndFinanceServiceTests : PosIntegrationTestBase
             var restore = new HashSet<(string RoleName, string PolicyName)>();
             foreach (var row in originalMatrix)
             {
-                if (row.CashierGranted) restore.Add((JASIntStoreManagement.Client.Security.AppRoles.InventoryManager, row.PolicyName));
-                if (row.SalesAssociateGranted) restore.Add((JASIntStoreManagement.Client.Security.AppRoles.SalesAssociate, row.PolicyName));
-                if (row.InventoryViewerGranted) restore.Add((JASIntStoreManagement.Client.Security.AppRoles.InventoryViewer, row.PolicyName));
+                if (row.CashierGranted) restore.Add((JASIntStoreManagement.Shared.Security.AppRoles.InventoryManager, row.PolicyName));
+                if (row.SalesAssociateGranted) restore.Add((JASIntStoreManagement.Shared.Security.AppRoles.SalesAssociate, row.PolicyName));
+                if (row.InventoryViewerGranted) restore.Add((JASIntStoreManagement.Shared.Security.AppRoles.InventoryViewer, row.PolicyName));
             }
             await JASIntStoreManagement.Security.RolePermissionService.SaveMatrixAsync(db, 1, restore);
         }

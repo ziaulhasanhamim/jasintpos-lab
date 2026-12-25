@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
-using JASIntStoreManagement.Client.DTOs;
+using JASIntStoreManagement.Shared.DTOs;
 using JASIntStoreManagement.Persistence;
 using JASIntStoreManagement.Persistence.Entities;
 using JASIntStoreManagement.Services.ML;

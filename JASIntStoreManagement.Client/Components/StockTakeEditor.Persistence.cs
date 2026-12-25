@@ -1,9 +1,10 @@
+using JASIntStoreManagement.Shared.Helpers;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.JSInterop;
-using JASIntStoreManagement.Client.DTOs;
+using JASIntStoreManagement.Shared.DTOs;
 using JASIntStoreManagement.Client.Services;
 
 namespace JASIntStoreManagement.Client.Components;

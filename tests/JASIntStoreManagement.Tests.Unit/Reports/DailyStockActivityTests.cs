@@ -1,7 +1,7 @@
 using System.IO;
 using ClosedXML.Excel;
-using JASIntStoreManagement.Client.DTOs;
-using JASIntStoreManagement.Client.Enums;
+using JASIntStoreManagement.Shared.DTOs;
+using JASIntStoreManagement.Shared.Enums;
 using JASIntStoreManagement.Services;
 
 namespace JASIntStoreManagement.Tests.Unit.Reports;

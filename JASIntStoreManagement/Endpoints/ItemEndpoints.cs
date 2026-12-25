@@ -1,3 +1,4 @@
+using JASIntStoreManagement.Shared.DTOs;
 namespace JASIntStoreManagement.Endpoints;
 
 public static class ItemEndpoints
@@ -96,8 +97,6 @@ public static class ItemEndpoints
             sort,
             Math.Clamp(pageSize ?? 30, 1, 100),
             categoryId);
-
-    public sealed record GenerateBarcodesRequest(List<int> Ids);
 
     public static async Task<IResult> GenerateMissingBarcodesAsync(
         GenerateBarcodesRequest input,

@@ -1,26 +1,27 @@
+using JASIntStoreManagement.Shared.Security;
 using Microsoft.AspNetCore.Authorization;
 
 namespace JASIntStoreManagement.Security;
 
 public static class AppPolicies
 {
-    public const string ManageStockAdjustment = "ManageStockAdjustment";
-    public const string ManageUsers = "ManageUsers";
-    public const string ManageInventory = "ManageInventory";
-    public const string ViewCostPrice = "ViewCostPrice";
-    public const string MakeSales = "MakeSales";
-    public const string ManageDrawer = "ManageDrawer";
-    public const string RecordExpense = "RecordExpense";
-    public const string ManagePayroll = "ManagePayroll";
-    public const string ManageParties = "ManageParties";
-    public const string ApplyDiscount = "ApplyDiscount";
-    public const string VoidSale = "VoidSale";
-    public const string ViewFinancialReports = "ViewFinancialReports";
-    public const string ManageDebtAndBanking = "ManageDebtAndBanking";
-    public const string ManageDebt = ManageDebtAndBanking;
-    public const string ManagePaymentClearing = "ManagePaymentClearing";
-    public const string ManageCashTransfers = "ManageCashTransfers";
-    public const string ManageServicing = "ManageServicing";
+    public const string ManageStockAdjustment = AppPolicyNames.ManageStockAdjustment;
+    public const string ManageUsers = AppPolicyNames.ManageUsers;
+    public const string ManageInventory = AppPolicyNames.ManageInventory;
+    public const string ViewCostPrice = AppPolicyNames.ViewCostPrice;
+    public const string MakeSales = AppPolicyNames.MakeSales;
+    public const string ManageDrawer = AppPolicyNames.ManageDrawer;
+    public const string RecordExpense = AppPolicyNames.RecordExpense;
+    public const string ManagePayroll = AppPolicyNames.ManagePayroll;
+    public const string ManageParties = AppPolicyNames.ManageParties;
+    public const string ApplyDiscount = AppPolicyNames.ApplyDiscount;
+    public const string VoidSale = AppPolicyNames.VoidSale;
+    public const string ViewFinancialReports = AppPolicyNames.ViewFinancialReports;
+    public const string ManageDebtAndBanking = AppPolicyNames.ManageDebtAndBanking;
+    public const string ManageDebt = AppPolicyNames.ManageDebt;
+    public const string ManagePaymentClearing = AppPolicyNames.ManagePaymentClearing;
+    public const string ManageCashTransfers = AppPolicyNames.ManageCashTransfers;
+    public const string ManageServicing = AppPolicyNames.ManageServicing;
 
     public static IServiceCollection AddPosAuthorization(this IServiceCollection services)
     {

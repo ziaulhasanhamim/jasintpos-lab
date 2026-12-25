@@ -1,5 +1,5 @@
 using System.Security.Claims;
-using JASIntStoreManagement.Client.DTOs;
+using JASIntStoreManagement.Shared.DTOs;
 using JASIntStoreManagement.Client.Services;
 
 namespace JASIntStoreManagement.Services;

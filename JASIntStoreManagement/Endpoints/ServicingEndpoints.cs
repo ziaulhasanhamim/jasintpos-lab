@@ -1,4 +1,4 @@
-using JASIntStoreManagement.Client.DTOs;
+using JASIntStoreManagement.Shared.DTOs;
 using JASIntStoreManagement.Services;
 
 namespace JASIntStoreManagement.Endpoints;
@@ -6,7 +6,6 @@ namespace JASIntStoreManagement.Endpoints;
 public static class ServicingEndpoints
 {
     public sealed record VoidServicingRequest(string Reason);
-    public sealed record DepositServicingRequest(DateOnly Date, int LocationId);
 
     public static RouteGroupBuilder MapServicingEndpoints(this RouteGroupBuilder group)
     {

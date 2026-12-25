@@ -1,3 +1,4 @@
+using JASIntStoreManagement.Shared.Helpers;
 using JASIntStoreManagement.Client.Services;
 
 namespace JASIntStoreManagement.Tests.Unit.Services;

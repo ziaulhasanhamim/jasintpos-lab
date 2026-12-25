@@ -1,7 +1,8 @@
+using JASIntStoreManagement.Shared.Helpers;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using JASIntStoreManagement.Client.DTOs;
+using JASIntStoreManagement.Shared.DTOs;
 
 namespace JASIntStoreManagement.Client.Services;
 

@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Antiforgery;
-using JASIntStoreManagement.Client.DTOs;
-using JASIntStoreManagement.Client.Enums;
+using JASIntStoreManagement.Shared.DTOs;
+using JASIntStoreManagement.Shared.Enums;
 using JASIntStoreManagement.Services;
 
 namespace JASIntStoreManagement.Endpoints;

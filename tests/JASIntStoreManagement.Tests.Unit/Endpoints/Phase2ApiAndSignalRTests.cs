@@ -122,21 +122,21 @@ public class Phase2ApiAndSignalRTests
     [Test]
     public async Task FormatInvoiceHtml_RendersA4AndThermalInvoicesWithEscaping()
     {
-        var bill = new JASIntStoreManagement.Client.DTOs.SaleBill(
+        var bill = new JASIntStoreManagement.Shared.DTOs.SaleBill(
             42,
             "INV-2026-0042",
             DateTimeOffset.UtcNow,
             "Walk-in <VIP>",
             "Main Branch",
             "Cashier1",
-            [new JASIntStoreManagement.Client.DTOs.BillLine("USB-C Cable", "DEMO-1", "piece", 2m, 300m, 600m)],
+            [new JASIntStoreManagement.Shared.DTOs.BillLine("USB-C Cable", "DEMO-1", "piece", 2m, 300m, 600m)],
             600m,
             50m,
             550m,
             550m,
             600m,
             "Test note");
-        var settings = new JASIntStoreManagement.Client.DTOs.AppCustomizationSettings
+        var settings = new JASIntStoreManagement.Shared.DTOs.AppCustomizationSettings
         {
             StoreName = "JAS POS",
             CurrencyCode = "BDT",
@@ -156,21 +156,21 @@ public class Phase2ApiAndSignalRTests
     [Test]
     public async Task InvoicePdfGenerator_ProducesValidA4ThermalAndBarcodeLabelPdfs()
     {
-        var bill = new JASIntStoreManagement.Client.DTOs.SaleBill(
+        var bill = new JASIntStoreManagement.Shared.DTOs.SaleBill(
             42,
             "INV-2026-0042",
             DateTimeOffset.UtcNow,
             "Walk-in VIP",
             "Main Branch",
             "Cashier1",
-            [new JASIntStoreManagement.Client.DTOs.BillLine("USB-C Cable", "DEMO-1", "piece", 2m, 300m, 600m) { Warranty = "1 Year" }],
+            [new JASIntStoreManagement.Shared.DTOs.BillLine("USB-C Cable", "DEMO-1", "piece", 2m, 300m, 600m) { Warranty = "1 Year" }],
             600m,
             50m,
             550m,
             550m,
             600m,
             "Test note");
-        var settings = new JASIntStoreManagement.Client.DTOs.AppCustomizationSettings
+        var settings = new JASIntStoreManagement.Shared.DTOs.AppCustomizationSettings
         {
             StoreName = "JAS International",
             CurrencyCode = "BDT",
@@ -180,7 +180,7 @@ public class Phase2ApiAndSignalRTests
 
         var a4Pdf = InvoicePdfGenerator.GenerateSalePdf(bill, settings, null, thermal: false);
         var thermalPdf = InvoicePdfGenerator.GenerateSalePdf(bill, settings, null, thermal: true);
-        var labelsPdf = InvoicePdfGenerator.GenerateBarcodeLabelsPdf([new JASIntStoreManagement.Client.DTOs.BarcodeLabel(1, "USB-C Cable", "DEMO-1")], 2, "40x25");
+        var labelsPdf = InvoicePdfGenerator.GenerateBarcodeLabelsPdf([new JASIntStoreManagement.Shared.DTOs.BarcodeLabel(1, "USB-C Cable", "DEMO-1")], 2, "40x25");
 
         await (a4Pdf.Length > 2000 && a4Pdf[0] == (byte)'%' && a4Pdf[1] == (byte)'P' && a4Pdf[2] == (byte)'D' && a4Pdf[3] == (byte)'F').Should().BeTrue();
         await (thermalPdf.Length > 2000 && thermalPdf[0] == (byte)'%' && thermalPdf[1] == (byte)'P' && thermalPdf[2] == (byte)'D' && thermalPdf[3] == (byte)'F').Should().BeTrue();

@@ -1,7 +1,7 @@
 using System.Net;
 using System.Security.Claims;
 using Microsoft.Extensions.Configuration;
-using JASIntStoreManagement.Client.DTOs;
+using JASIntStoreManagement.Shared.DTOs;
 using Microsoft.Extensions.DependencyInjection;
 using JASIntStoreManagement.Persistence;
 using JASIntStoreManagement.Persistence.Entities;

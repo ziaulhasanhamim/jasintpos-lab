@@ -1,3 +1,4 @@
+using JASIntStoreManagement.Shared.DTOs;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using JASIntStoreManagement.Persistence;

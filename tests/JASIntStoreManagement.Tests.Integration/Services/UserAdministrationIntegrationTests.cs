@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using JASIntStoreManagement.Client.Security;
+using JASIntStoreManagement.Shared.Security;
 using JASIntStoreManagement.Services;
 using JASIntStoreManagement.Tests.Integration.Infrastructure;
 

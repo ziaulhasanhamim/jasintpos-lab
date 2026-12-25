@@ -36,7 +36,7 @@ public static class MauiProgram
         MauiReactor.Routing.RegisterRoute<CatalogPage>();
         MauiReactor.Routing.RegisterRoute<ReceivingPage>();
         MauiReactor.Routing.RegisterRoute<StockOperationsPage>();
-        MauiReactor.Routing.RegisterRoute<FinancePage>();
+        MauiReactor.Routing.RegisterRoute<Pages.FinancePage>();
         MauiReactor.Routing.RegisterRoute<PartiesPage>();
         MauiReactor.Routing.RegisterRoute<ReportsPage>();
         MauiReactor.Routing.RegisterRoute<AdminPage>();

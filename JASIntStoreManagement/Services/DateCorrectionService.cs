@@ -2,22 +2,12 @@ using System.Data;
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
-using JASIntStoreManagement.Client.Security;
+using JASIntStoreManagement.Shared.DTOs;
+using JASIntStoreManagement.Shared.Security;
 using JASIntStoreManagement.Persistence;
 using JASIntStoreManagement.Persistence.Entities;
 
 namespace JASIntStoreManagement.Services;
-
-public sealed record DateCorrectionCandidate(
-    int Id,
-    string RecordType,
-    string DisplayTitle,
-    DateTimeOffset CurrentTimestamp,
-    DateOnly BusinessDate,
-    decimal Amount,
-    string? Reference,
-    string? Details
-);
 
 public sealed class DateCorrectionService(IServiceScopeFactory scopes, IConfiguration? configuration = null)
 {

@@ -1,5 +1,5 @@
 using System.Collections.Frozen;
-using JASIntStoreManagement.Client.Enums;
+using JASIntStoreManagement.Shared.Enums;
 
 namespace JASIntStoreManagement.Services;
 

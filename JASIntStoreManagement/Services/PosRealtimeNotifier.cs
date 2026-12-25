@@ -1,4 +1,5 @@
 using JASIntStoreManagement.Hubs;
+using JASIntStoreManagement.Shared.Contracts;
 using Microsoft.AspNetCore.SignalR;
 
 namespace JASIntStoreManagement.Services;
@@ -25,13 +26,6 @@ public sealed class NullPosRealtimeNotifier : IPosRealtimeNotifier
     public Task NotifyCatalogChangedAsync(int? productId, string action, CancellationToken ct = default) => Task.CompletedTask;
     public Task NotifyDeliveryClearedAsync(int locationId, CancellationToken ct = default) => Task.CompletedTask;
 }
-
-public sealed record PosStockUpdatedEvent(int? LocationId, int[] ProductIds, DateTimeOffset AtUtc);
-public sealed record PosSaleChangedEvent(int SaleId, int LocationId, string Action, DateTimeOffset AtUtc);
-public sealed record PosCashDrawerUpdatedEvent(int LocationId, string Reason, DateTimeOffset AtUtc);
-public sealed record PosDraftsChangedEvent(int? LocationId, DateTimeOffset AtUtc);
-public sealed record PosCatalogChangedEvent(int? ProductId, string Action, DateTimeOffset AtUtc);
-public sealed record PosDeliveryClearedEvent(int LocationId, DateTimeOffset AtUtc);
 
 public sealed class PosRealtimeNotifier(IHubContext<PosHub> hub, ILogger<PosRealtimeNotifier> logger) : IPosRealtimeNotifier
 {

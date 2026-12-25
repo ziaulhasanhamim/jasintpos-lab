@@ -1,5 +1,5 @@
-using JASIntStoreManagement.Client.DTOs;
-using JASIntStoreManagement.Client.Security;
+using JASIntStoreManagement.Shared.DTOs;
+using JASIntStoreManagement.Shared.Security;
 using JASIntStoreManagement.Persistence.Entities;
 using JASIntStoreManagement.Security;
 

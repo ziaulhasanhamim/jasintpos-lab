@@ -34,7 +34,7 @@ jobs:
         run: |
           dotnet publish JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj \
             -f net11.0-android -c Release \
-            -p:TargetFrameworks=net11.0-android \
+            -p:MauiTargetFrameworks=net11.0-android \
             -p:RuntimeIdentifier=android-arm64 \
             -p:PublishTrimmed=false \
             -p:PosServerUrl="https://jasintpos-lab.onrender.com" \
@@ -59,7 +59,7 @@ jobs:
         run: |
           dotnet publish JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj `
             -f net11.0-windows10.0.19041.0 -c Release `
-            -p:TargetFrameworks=net11.0-windows10.0.19041.0 `
+            -p:MauiTargetFrameworks=net11.0-windows10.0.19041.0 `
             -p:RuntimeIdentifier=win-x64 `
             -p:SelfContained=true `
             -p:WindowsPackageType=None `
@@ -134,7 +134,7 @@ jobs:
         run: |
           dotnet build JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj \
             -f net11.0-maccatalyst -c Release \
-            -p:TargetFrameworks=net11.0-maccatalyst \
+            -p:MauiTargetFrameworks=net11.0-maccatalyst \
             -p:RuntimeIdentifier=maccatalyst-arm64 \
             -p:ValidateXcodeVersion=false \
             -p:Registrar=dynamic \
@@ -143,7 +143,7 @@ jobs:
         run: |
           dotnet build JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj \
             -f net11.0-ios -c Release \
-            -p:TargetFrameworks=net11.0-ios \
+            -p:MauiTargetFrameworks=net11.0-ios \
             -p:BuildIpa=false \
             -p:CodesignKey="" \
             -p:ValidateXcodeVersion=false \

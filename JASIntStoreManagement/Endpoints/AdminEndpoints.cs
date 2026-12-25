@@ -1,5 +1,5 @@
-using JASIntStoreManagement.Client.DTOs;
-using JASIntStoreManagement.Client.Security;
+using JASIntStoreManagement.Shared.DTOs;
+using JASIntStoreManagement.Shared.Security;
 using JASIntStoreManagement.Persistence;
 using JASIntStoreManagement.Services;
 using Microsoft.EntityFrameworkCore;
@@ -8,19 +8,6 @@ namespace JASIntStoreManagement.Endpoints;
 
 public static class AdminEndpoints
 {
-    public sealed record RolePermissionToggle(string RoleName, string PolicyName, bool Granted);
-    public sealed record RolePermissionsUpdateRequest(List<RolePermissionToggle> Grants);
-    public sealed record AuditLogRow(
-        int Id,
-        string RecordType,
-        int RecordId,
-        string Action,
-        string Reason,
-        string Before,
-        string After,
-        DateTimeOffset CreatedAt,
-        string CreatedBy);
-
     public static RouteGroupBuilder MapAdminEndpoints(this RouteGroupBuilder group)
     {
         group.RequireAuthorization(AppPolicies.ManageUsers);
@@ -166,20 +153,6 @@ public static class AdminEndpoints
 
         return await ordered.ToPageAsync(currentPage, currentSize, context.RequestAborted);
     }
-
-    public sealed record DateCorrectionApplyRequest(
-        string RecordType,
-        int? RecordId,
-        List<int>? RecordIds,
-        DateTimeOffset NewTimestamp,
-        string Reason);
-
-    public sealed record EditableRecordActionRequest(
-        int? PartyId,
-        string? NewTimestamp,
-        string Reason,
-        string ExpectedRevision,
-        bool Delete = false);
 
     public static Task<IReadOnlyList<DateCorrectionCandidate>> SearchDateCorrectionsAsync(
         string? type,

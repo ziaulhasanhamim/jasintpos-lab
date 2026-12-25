@@ -1,8 +1,8 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using JASIntStoreManagement.Client.DTOs;
-using JASIntStoreManagement.Client.Enums;
-using JASIntStoreManagement.Client.Security;
+using JASIntStoreManagement.Shared.DTOs;
+using JASIntStoreManagement.Shared.Enums;
+using JASIntStoreManagement.Shared.Security;
 using JASIntStoreManagement.Persistence.Entities;
 using JASIntStoreManagement.Services;
 

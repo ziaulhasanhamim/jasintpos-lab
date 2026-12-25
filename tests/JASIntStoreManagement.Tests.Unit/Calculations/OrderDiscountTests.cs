@@ -1,5 +1,5 @@
 using System.ComponentModel.DataAnnotations;
-using JASIntStoreManagement.Client.DTOs;
+using JASIntStoreManagement.Shared.DTOs;
 using JASIntStoreManagement.Services;
 
 namespace JASIntStoreManagement.Tests.Unit.Calculations;

@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+	<PropertyGroup Condition="'$(TargetFrameworks)' == '' and '$(MauiTargetFrameworks)' != ''">
+		<TargetFrameworks>$(MauiTargetFrameworks)</TargetFrameworks>
+	</PropertyGroup>
 	<PropertyGroup Condition="'$(TargetFrameworks)' == ''">
 		<TargetFrameworks Condition="'$(IncludeMacCatalyst)' == 'true' or $([MSBuild]::IsOSPlatform('osx'))">$(TargetFrameworks);net11.0-maccatalyst</TargetFrameworks>
 		<TargetFrameworks Condition="'$(IncludeAndroid)' == 'true' or Exists('/usr/local/share/dotnet/packs/Microsoft.Android.Sdk.Darwin') or Exists('/usr/local/share/dotnet/packs/Microsoft.Android.Sdk.Linux') or Exists('/usr/share/dotnet/packs/Microsoft.Android.Sdk.Linux') or Exists('$(HOME)/.dotnet/packs/Microsoft.Android.Sdk.Linux')">$(TargetFrameworks);net11.0-android</TargetFrameworks>
@@ -40,6 +43,7 @@
 		<RuntimeIdentifier Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' and '$(RuntimeIdentifier)' == '' and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">maccatalyst-arm64</RuntimeIdentifier>
 		<ValidateXcodeVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' and '$(ValidateXcodeVersion)' == ''">false</ValidateXcodeVersion>
 		<Registrar Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' and '$(Registrar)' == ''">dynamic</Registrar>
+		<CodesignEntitlements Condition="'$(Configuration)' == 'Debug' and $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">Platforms/MacCatalyst/Entitlements.Debug.plist</CodesignEntitlements>
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
 		<TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
@@ -71,11 +75,13 @@
 		<PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="11.0.0" />
 		<PackageReference Include="Microsoft.Maui.Controls" Version="11.0.10" />
 		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.0" />
-		<PackageReference Include="Reactor.Maui" Version="5.0.0-beta.2" />
+		<PackageReference Include="Reactor.Maui" Version="5.0.0-beta.3" />
+		<ProjectReference Include="..\JASIntStoreManagement.Shared\JASIntStoreManagement.Shared.csproj"
+						  GlobalPropertiesToRemove="TargetFrameworks;TargetFramework;RuntimeIdentifier;SelfContained;WindowsAppSDKSelfContained;WindowsPackageType;PublishTrimmed;PublishReadyToRun" />
 	</ItemGroup>
 
 	<ItemGroup Condition="'$(Configuration)'=='Debug'">
-		<PackageReference Include="Reactor.Maui.HotReload" Version="5.0.0-beta.2" />
+		<PackageReference Include="Reactor.Maui.HotReload" Version="5.0.0-beta.3" />
 	</ItemGroup>
 
 </Project>

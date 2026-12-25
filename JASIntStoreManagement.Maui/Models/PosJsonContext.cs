@@ -56,7 +56,7 @@ namespace JASIntStoreManagement.Maui.Models;
 [JsonSerializable(typeof(UpdatedCountResponse))]
 [JsonSerializable(typeof(WorkingDateResponse))]
 [JsonSerializable(typeof(WorkingDateRequest))]
-[JsonSerializable(typeof(ChangePasswordRequest))]
+[JsonSerializable(typeof(ChangePasswordInput))]
 [JsonSerializable(typeof(ReceiptTextResponse))]
 [JsonSerializable(typeof(LocationInput))]
 [JsonSerializable(typeof(LocationRow))]

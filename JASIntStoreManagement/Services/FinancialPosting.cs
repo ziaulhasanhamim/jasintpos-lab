@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using JASIntStoreManagement.Client.Enums;
+using JASIntStoreManagement.Shared.Enums;
 using JASIntStoreManagement.Persistence;
 using JASIntStoreManagement.Persistence.Entities;
 

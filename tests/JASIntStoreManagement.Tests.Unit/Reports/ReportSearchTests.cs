@@ -1,4 +1,4 @@
-using JASIntStoreManagement.Client.Enums;
+using JASIntStoreManagement.Shared.Enums;
 using JASIntStoreManagement.Services;
 
 namespace JASIntStoreManagement.Tests.Unit.Reports;

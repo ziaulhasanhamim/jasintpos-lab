@@ -1,8 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using JASIntStoreManagement.Client.DTOs;
-using JASIntStoreManagement.Client.Enums;
+using JASIntStoreManagement.Shared.DTOs;
+using JASIntStoreManagement.Shared.Enums;
 using JASIntStoreManagement.Persistence;
 using JASIntStoreManagement.Persistence.Entities;
 using JASIntStoreManagement.Security;
@@ -140,11 +140,11 @@ public class ReliabilityTests : PosIntegrationTestBase
         db.UserRoles.Add(new Microsoft.AspNetCore.Identity.IdentityUserRole<int> { UserId = user.Id, RoleId = 1 });
         await db.SaveChangesAsync();
 
-        var principal = CreatePrincipal(user.Id, "tempadmin", JASIntStoreManagement.Client.Security.AppRoles.Admin);
+        var principal = CreatePrincipal(user.Id, "tempadmin", JASIntStoreManagement.Shared.Security.AppRoles.Admin);
         db.UserRoles.RemoveRange(await db.UserRoles.Where(r => r.UserId == user.Id).ToListAsync());
         await db.SaveChangesAsync();
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => StoreAccess.RequireAsync(db, principal, JASIntStoreManagement.Client.Security.AppRoles.Admin));
-        await Assert.That(await StoreAccess.HasPolicyAsync(db, principal, JASIntStoreManagement.Client.Security.AppRoles.Admin)).IsFalse();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => StoreAccess.RequireAsync(db, principal, JASIntStoreManagement.Shared.Security.AppRoles.Admin));
+        await Assert.That(await StoreAccess.HasPolicyAsync(db, principal, JASIntStoreManagement.Shared.Security.AppRoles.Admin)).IsFalse();
         var requirement = new DynamicPolicyRequirement(AppPolicies.ManageUsers);
         var context = new Microsoft.AspNetCore.Authorization.AuthorizationHandlerContext([requirement], principal, null);
         var handler = new DynamicPolicyAuthorizationHandler(scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>());

@@ -2,7 +2,7 @@
 @attribute [Authorize(Policy = AppPolicies.ManagePaymentClearing)]
 @attribute [StreamRendering]
 @using JASIntStoreManagement.Client.Components
-@using JASIntStoreManagement.Client.DTOs
+@using JASIntStoreManagement.Shared.DTOs
 @using JASIntStoreManagement.Services
 @inject DeliveryClearingService DeliveryService
 @inject AppSettingsService AppSettings

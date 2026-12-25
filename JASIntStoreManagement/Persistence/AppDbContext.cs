@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
-using JASIntStoreManagement.Client.Enums;
+using JASIntStoreManagement.Shared.Enums;
 using JASIntStoreManagement.Persistence.Entities;
 using JASIntStoreManagement.Services;
 

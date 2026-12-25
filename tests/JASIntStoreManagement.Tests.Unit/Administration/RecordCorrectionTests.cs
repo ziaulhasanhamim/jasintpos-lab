@@ -1,4 +1,4 @@
-using JASIntStoreManagement.Client.DTOs;
+using JASIntStoreManagement.Shared.DTOs;
 using JASIntStoreManagement.Services.Calculations;
 
 namespace JASIntStoreManagement.Tests.Unit.Administration;

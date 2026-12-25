@@ -1,5 +1,5 @@
-using JASIntStoreManagement.Client.DTOs;
-using JASIntStoreManagement.Client.Enums;
+using JASIntStoreManagement.Shared.DTOs;
+using JASIntStoreManagement.Shared.Enums;
 
 namespace JASIntStoreManagement.Tests.Unit.Reports;
 

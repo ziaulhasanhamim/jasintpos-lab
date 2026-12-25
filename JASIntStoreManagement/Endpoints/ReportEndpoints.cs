@@ -1,3 +1,5 @@
+using JASIntStoreManagement.Shared.DTOs;
+using JASIntStoreManagement.Shared.Helpers;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Text;

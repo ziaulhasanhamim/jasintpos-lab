@@ -1,3 +1,5 @@
+using JASIntStoreManagement.Shared.DTOs;
+
 namespace JASIntStoreManagement.Endpoints;
 
 public static class StockLocationEndpoints
@@ -10,8 +12,6 @@ public static class StockLocationEndpoints
 
         return group;
     }
-
-    public sealed record UpdateLocationSellingInput(bool CanSell);
 
     public static Task<IReadOnlyList<LocationRow>> ListAsync(
         HttpContext context,

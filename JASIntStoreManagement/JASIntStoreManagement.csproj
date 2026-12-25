@@ -19,6 +19,7 @@
     <PackageReference Include="QuestPDF" Version="2026.9.2" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
     <ProjectReference Include="..\JASIntStoreManagement.Client\JASIntStoreManagement.Client.csproj" />
+    <ProjectReference Include="..\JASIntStoreManagement.Shared\JASIntStoreManagement.Shared.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="11.0.0" />
   </ItemGroup>
 

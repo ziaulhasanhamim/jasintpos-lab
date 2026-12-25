@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using JASIntStoreManagement.Client.DTOs;
-using JASIntStoreManagement.Client.Enums;
+using JASIntStoreManagement.Shared.DTOs;
+using JASIntStoreManagement.Shared.Enums;
 using JASIntStoreManagement.Persistence;
 using JASIntStoreManagement.Persistence.Entities;
 using JASIntStoreManagement.Services;
@@ -14,7 +14,7 @@ public class DeliveryClearingIntegrationTests : PosIntegrationTestBase
 {
     private static Task EnableDeliveryAsync(AsyncServiceScope scope) =>
         scope.ServiceProvider.GetRequiredService<AppSettingsService>()
-            .SaveAsync(CreatePrincipal(1, "Admin", Client.Security.AppRoles.Admin),
+            .SaveAsync(CreatePrincipal(1, "Admin", Shared.Security.AppRoles.Admin),
                 new AppCustomizationInput { OnlineDeliveryEnabled = true, DefaultDeliveryCharge = 0m });
 
     [Test]

@@ -1,3 +1,4 @@
+using JASIntStoreManagement.Shared.Helpers;
 using System.Collections.Frozen;
 using System.ComponentModel.DataAnnotations;
 using System.Data;
@@ -5,7 +6,7 @@ using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using JASIntStoreManagement.Client.DTOs;
+using JASIntStoreManagement.Shared.DTOs;
 using JASIntStoreManagement.Client.Services;
 using JASIntStoreManagement.Persistence;
 using JASIntStoreManagement.Persistence.Entities;

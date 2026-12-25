@@ -2,8 +2,8 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using JASIntStoreManagement.Client.DTOs;
-using JASIntStoreManagement.Client.Security;
+using JASIntStoreManagement.Shared.DTOs;
+using JASIntStoreManagement.Shared.Security;
 using JASIntStoreManagement.Persistence;
 using JASIntStoreManagement.Persistence.Entities;
 using JASIntStoreManagement.Security;
@@ -24,8 +24,6 @@ public static class AuthEndpoints
         group.MapPost("/working-date", SetWorkingDateAsync).RequireAuthorization();
         return group;
     }
-
-    public sealed record WorkingDateRequest(DateOnly Date, decimal? OpeningCash = null);
 
     public static AntiforgeryResponse GetAntiforgeryToken(HttpContext context, IAntiforgery antiforgery)
     {

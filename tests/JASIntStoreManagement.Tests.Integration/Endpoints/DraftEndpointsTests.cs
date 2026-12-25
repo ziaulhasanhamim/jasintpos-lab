@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
-using JASIntStoreManagement.Client.DTOs;
+using JASIntStoreManagement.Shared.DTOs;
 using JASIntStoreManagement.Tests.Integration.Infrastructure;
 
 namespace JASIntStoreManagement.Tests.Integration.Endpoints;

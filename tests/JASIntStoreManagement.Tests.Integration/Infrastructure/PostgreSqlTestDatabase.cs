@@ -2,7 +2,7 @@ using System.Runtime.ExceptionServices;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using JASIntStoreManagement.Client.Security;
+using JASIntStoreManagement.Shared.Security;
 using JASIntStoreManagement.Persistence;
 using JASIntStoreManagement.Persistence.Entities;
 using JASIntStoreManagement.Services;

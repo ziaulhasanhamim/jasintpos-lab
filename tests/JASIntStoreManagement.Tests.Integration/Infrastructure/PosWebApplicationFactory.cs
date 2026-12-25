@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using JASIntStoreManagement.Client.Security;
+using JASIntStoreManagement.Shared.Security;
 using JASIntStoreManagement.Persistence;
 using TUnit.AspNetCore;
 

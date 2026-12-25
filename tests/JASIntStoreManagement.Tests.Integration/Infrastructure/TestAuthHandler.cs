@@ -3,7 +3,7 @@ using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using JASIntStoreManagement.Client.Security;
+using JASIntStoreManagement.Shared.Security;
 
 namespace JASIntStoreManagement.Tests.Integration.Infrastructure;
 

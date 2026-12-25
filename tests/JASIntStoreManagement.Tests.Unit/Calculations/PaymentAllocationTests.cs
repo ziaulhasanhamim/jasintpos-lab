@@ -1,6 +1,6 @@
 using System.ComponentModel.DataAnnotations;
-using JASIntStoreManagement.Client.DTOs;
-using JASIntStoreManagement.Client.Enums;
+using JASIntStoreManagement.Shared.DTOs;
+using JASIntStoreManagement.Shared.Enums;
 using JASIntStoreManagement.Persistence.Entities;
 using JASIntStoreManagement.Services;
 

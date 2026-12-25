@@ -1,3 +1,4 @@
+using JASIntStoreManagement.Shared.Helpers;
 using JASIntStoreManagement.Endpoints;
 using JASIntStoreManagement.Hubs;
 using Microsoft.AspNetCore.HttpOverrides;

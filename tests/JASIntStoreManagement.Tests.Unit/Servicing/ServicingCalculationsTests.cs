@@ -1,4 +1,4 @@
-using JASIntStoreManagement.Client.DTOs;
+using JASIntStoreManagement.Shared.DTOs;
 
 namespace JASIntStoreManagement.Tests.Unit.Servicing;
 

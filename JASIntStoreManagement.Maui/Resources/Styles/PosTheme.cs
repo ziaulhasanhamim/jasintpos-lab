@@ -64,36 +64,6 @@ public static class PosColors
     public static Color DarkNavActive => Color.FromArgb("#1E293B");
 }
 
-public static class PosFormat
-{
-    public static string Money(decimal amount, string currency = "BDT") =>
-        $"{currency} {amount:N2}";
-
-    public static string PaymentMethodLabel(Models.PaymentMethod method) => method switch
-    {
-        Models.PaymentMethod.Cash => "Cash",
-        Models.PaymentMethod.Card => "Card",
-        Models.PaymentMethod.MobileWallet => "Mobile Wallet",
-        Models.PaymentMethod.BankTransfer => "Bank Transfer",
-        Models.PaymentMethod.CashOnDelivery => "Cash on Delivery",
-        _ => method.ToString()
-    };
-
-    public static string MovementLabel(Models.InventoryMovementType type) => type switch
-    {
-        Models.InventoryMovementType.Opening => "Opening Stock",
-        Models.InventoryMovementType.Purchase => "Received",
-        Models.InventoryMovementType.Sale => "Sale",
-        Models.InventoryMovementType.Adjustment => "Adjustment",
-        Models.InventoryMovementType.PurchaseReturn => "Supplier Return",
-        Models.InventoryMovementType.SaleReturn => "Sale Return",
-        Models.InventoryMovementType.TransactionReversal => "Reversal",
-        Models.InventoryMovementType.TransferOut => "Transfer Out",
-        Models.InventoryMovementType.TransferIn => "Transfer In",
-        _ => type.ToString()
-    };
-}
-
 public sealed class PosTheme : Theme
 {
     protected override void OnApply()

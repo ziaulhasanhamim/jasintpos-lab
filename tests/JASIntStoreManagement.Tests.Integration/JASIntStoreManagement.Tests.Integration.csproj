@@ -26,7 +26,10 @@
   <ItemGroup>
     <Using Include="TUnit.Assertions.Should" />
     <Using Include="TUnit.Assertions.Should.Extensions" />
-    <Using Include="JASIntStoreManagement.Client.Enums" />
+    <Using Include="JASIntStoreManagement.Shared.Enums" />
+    <Using Include="JASIntStoreManagement.Shared.DTOs" />
+    <Using Include="JASIntStoreManagement.Shared.Security" />
+    <Using Include="JASIntStoreManagement.Shared.Helpers" />
     <Using Include="JASIntStoreManagement.Persistence.Entities" />
   </ItemGroup>
 

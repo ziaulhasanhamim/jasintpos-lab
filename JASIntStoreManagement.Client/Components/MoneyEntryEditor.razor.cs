@@ -1,6 +1,7 @@
+using JASIntStoreManagement.Shared.Helpers;
 using Microsoft.AspNetCore.Components;
-using JASIntStoreManagement.Client.DTOs;
-using JASIntStoreManagement.Client.Enums;
+using JASIntStoreManagement.Shared.DTOs;
+using JASIntStoreManagement.Shared.Enums;
 using JASIntStoreManagement.Client.Services;
 
 namespace JASIntStoreManagement.Client.Components;

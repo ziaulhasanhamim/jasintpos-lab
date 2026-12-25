@@ -1,9 +1,10 @@
-using JASIntStoreManagement.Client.Enums;
+using JASIntStoreManagement.Shared.Helpers;
+using JASIntStoreManagement.Shared.Enums;
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
-using JASIntStoreManagement.Client.DTOs;
+using JASIntStoreManagement.Shared.DTOs;
 using JASIntStoreManagement.Client.Services;
 
 namespace JASIntStoreManagement.Client.Components;

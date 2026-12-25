@@ -1,3 +1,4 @@
+using JASIntStoreManagement.Shared.Helpers;
 using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 using JASIntStoreManagement.Client.Services;

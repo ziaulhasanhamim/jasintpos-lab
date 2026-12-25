@@ -1,7 +1,7 @@
 using System.Security.Claims;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
-using JASIntStoreManagement.Client.Security;
+using JASIntStoreManagement.Shared.Security;
 using JASIntStoreManagement.Services;
 
 [assembly: NotInParallel]

@@ -126,7 +126,7 @@ public sealed class PosApiClient
     public async Task<AuthUserResponse> LoginAsync(string username, string password, bool rememberMe = true, CancellationToken ct = default)
     {
         _csrfToken = null;
-        using var response = await _http.PostAsJsonAsync("api/auth/login", new LoginRequest(username, password, rememberMe), JsonOptions, ct).ConfigureAwait(false);
+        using var response = await _http.PostAsJsonAsync("api/auth/login", new LoginRequest { Username = username, Password = password, RememberMe = rememberMe }, JsonOptions, ct).ConfigureAwait(false);
         var user = await ReadResponseAsync<AuthUserResponse>(response, suppressUnauthorizedEvent: true, ct).ConfigureAwait(false);
         Preferences.Default.Set(UsernamePrefKey, username.Trim());
         await RefreshAntiforgeryTokenAsync(ct).ConfigureAwait(false);
@@ -502,7 +502,7 @@ public sealed class PosApiClient
 
     // ── Phase 2 Enterprise APIs ───────────────────────────────────────────────
 
-    public Task ChangePasswordAsync(ChangePasswordRequest input, CancellationToken ct = default) =>
+    public Task ChangePasswordAsync(ChangePasswordInput input, CancellationToken ct = default) =>
         SendNoContentAsync(HttpMethod.Post, "api/auth/change-password", input, ct);
 
     public Task<WorkingDateResponse> GetWorkingDateAsync(CancellationToken ct = default) =>
@@ -555,7 +555,7 @@ public sealed class PosApiClient
         GetOptionalAsync<StockTakePage>($"api/inventory/stock-takes/{id}", ct);
 
     public Task<int> StartStockTakeAsync(int locationId, CancellationToken ct = default) =>
-        SendAsync<StockTakeStartInput, int>(HttpMethod.Post, "api/inventory/stock-takes", new StockTakeStartInput(Guid.NewGuid(), locationId), ct);
+        SendAsync<StockTakeStartInput, int>(HttpMethod.Post, "api/inventory/stock-takes", new StockTakeStartInput { RequestId = Guid.NewGuid(), LocationId = locationId }, ct);
 
     public Task<StockTakePage> SaveStockTakeCountsAsync(int id, StockTakeSave input, CancellationToken ct = default) =>
         SendAsync<StockTakeSave, StockTakePage>(HttpMethod.Post, $"api/inventory/stock-takes/{id}/counts", input, ct);

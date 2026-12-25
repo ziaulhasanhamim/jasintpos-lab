@@ -1,4 +1,4 @@
-using JASIntStoreManagement.Client.Enums;
+using JASIntStoreManagement.Shared.Enums;
 
 namespace JASIntStoreManagement.Persistence.Entities;
 
