@@ -10,6 +10,71 @@ namespace JASIntStoreManagement.Maui.Pages;
 
 public sealed record NavItem(string Key, string Label, string Icon, string Group);
 
+internal sealed partial class FlyoutRowItem : HookComponent
+{
+    [Prop] private MauiControls.BaseShellItem? _item;
+    [Prop] private string _icon = "•";
+    [Prop] private string _group = "";
+    [Prop] private bool _collapsed;
+
+    public override VisualNode Render()
+    {
+        var item = _item;
+        var (isChecked, setIsChecked) = UseState(item?.IsChecked ?? false);
+
+        UseEffect(() =>
+        {
+            if (item is null)
+            {
+                setIsChecked(false);
+                return () => { };
+            }
+
+            setIsChecked(item.IsChecked);
+
+            void OnPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+            {
+                if (string.IsNullOrEmpty(e.PropertyName) ||
+                    e.PropertyName == nameof(MauiControls.BaseShellItem.IsChecked))
+                {
+                    var next = item.IsChecked;
+                    MainThread.BeginInvokeOnMainThread(() => setIsChecked(next));
+                }
+            }
+
+            item.PropertyChanged += OnPropertyChanged;
+            return () => item.PropertyChanged -= OnPropertyChanged;
+        }, item);
+
+        return Border(
+            HStack(
+                Label(_icon)
+                    .FontSize(16)
+                    .TextColor(isChecked ? Colors.White : Color.FromArgb("#94A3B8"))
+                    .VCenter()
+                    .MinimumWidthRequest(22),
+                !_collapsed
+                    ? VStack(
+                        Label(item?.Title ?? "")
+                            .FontSize(13)
+                            .FontAttributes(isChecked ? FontAttributes.Bold : FontAttributes.None)
+                            .TextColor(isChecked ? Colors.White : Color.FromArgb("#CBD5E1")),
+                        !string.IsNullOrWhiteSpace(_group) && !isChecked
+                            ? Label(_group)
+                                .FontSize(10)
+                                .TextColor(Color.FromArgb("#64748B"))
+                            : (VisualNode)BoxView().HeightRequest(0)
+                      ).Spacing(1).VCenter()
+                    : (VisualNode)BoxView().WidthRequest(0)
+            ).Spacing(10)
+        )
+        .StrokeShape(new RoundRectangle().CornerRadius(10))
+        .BackgroundColor(isChecked ? PosColors.Primary : Colors.Transparent)
+        .Padding(12, 9)
+        .Margin(8, 2);
+    }
+}
+
 internal sealed partial class FlyoutFooterBar : HookComponent
 {
     [Inject] private readonly PosRealtimeClient _realtime;
@@ -197,6 +262,8 @@ public sealed partial class AppRootPage : HookComponent
             _session.Value.PrimaryRoutes = navItems.Select(n => n.Key).ToHashSet(StringComparer.Ordinal);
             var iconByKey = navItems.ToDictionary(n => n.Key, n => n.Icon);
             var groupByKey = navItems.ToDictionary(n => n.Key, n => n.Group);
+            var iconByTitle = navItems.ToDictionary(n => n.Label, n => n.Icon, StringComparer.Ordinal);
+            var groupByTitle = navItems.ToDictionary(n => n.Label, n => n.Group, StringComparer.Ordinal);
             var flyoutBehavior = sidebarCollapsed ? FlyoutBehavior.Flyout : FlyoutBehavior.Locked;
 
             shell
@@ -223,7 +290,7 @@ public sealed partial class AppRootPage : HookComponent
                             setUser(null);
                         })
                 )
-                .ItemTemplate(item => RenderFlyoutRow(item, iconByKey, groupByKey, sidebarCollapsed))
+                .ItemTemplate(item => RenderFlyoutRow(item, iconByKey, groupByKey, iconByTitle, groupByTitle, sidebarCollapsed))
                 .OnLoaded((sender, _args) =>
                 {
                     if (sender is MauiControls.Shell nativeShell)
@@ -373,39 +440,27 @@ public sealed partial class AppRootPage : HookComponent
         MauiControls.BaseShellItem item,
         IReadOnlyDictionary<string, string> iconByKey,
         IReadOnlyDictionary<string, string> groupByKey,
+        IReadOnlyDictionary<string, string> iconByTitle,
+        IReadOnlyDictionary<string, string> groupByTitle,
         bool collapsed)
     {
-        var route = item.Route ?? "";
-        var icon = iconByKey.TryGetValue(route, out var ic) ? ic : "•";
-        var group = groupByKey.TryGetValue(route, out var grp) ? grp : "";
-        var selected = item.IsChecked;
+        var route = item switch
+        {
+            MauiControls.ShellItem si => si.CurrentItem?.CurrentItem?.Route
+                ?? si.Items.FirstOrDefault()?.Items.FirstOrDefault()?.Route
+                ?? item.Route
+                ?? "",
+            _ => item.Route ?? ""
+        };
+        var title = item.Title ?? "";
+        var icon = iconByKey.TryGetValue(route, out var ic) ? ic : (iconByTitle.TryGetValue(title, out var ic2) ? ic2 : "•");
+        var group = groupByKey.TryGetValue(route, out var grp) ? grp : (groupByTitle.TryGetValue(title, out var grp2) ? grp2 : "");
 
-        return Border(
-            HStack(
-                Label(icon)
-                    .FontSize(16)
-                    .TextColor(selected ? Colors.White : Color.FromArgb("#94A3B8"))
-                    .VCenter()
-                    .MinimumWidthRequest(22),
-                !collapsed
-                    ? VStack(
-                        Label(item.Title ?? "")
-                            .FontSize(13)
-                            .FontAttributes(selected ? FontAttributes.Bold : FontAttributes.None)
-                            .TextColor(selected ? Colors.White : Color.FromArgb("#CBD5E1")),
-                        !string.IsNullOrWhiteSpace(group) && !selected
-                            ? Label(group)
-                                .FontSize(10)
-                                .TextColor(Color.FromArgb("#64748B"))
-                            : (VisualNode)BoxView().HeightRequest(0)
-                      ).Spacing(1).VCenter()
-                    : (VisualNode)BoxView().WidthRequest(0)
-            ).Spacing(10)
-        )
-        .StrokeShape(new RoundRectangle().CornerRadius(10))
-        .BackgroundColor(selected ? PosColors.Primary : Colors.Transparent)
-        .Padding(12, 9)
-        .Margin(8, 2);
+        return new FlyoutRowItem()
+            .Item(item)
+            .Icon(icon)
+            .Group(group)
+            .Collapsed(collapsed);
     }
 
     private static void ConfigureDesktopMenuBar(
