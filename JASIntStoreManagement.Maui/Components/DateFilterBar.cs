@@ -36,12 +36,15 @@ public static class DateFilterBar
 
         if (period == "custom")
         {
-            stack.Add(new MauiReactor.HStack
+            stack.Add(new ShinyFlex
             {
-                PosUi.DatePickerField("From", effectiveStart, next => onRangeChanged("custom", next, effectiveEnd < next ? next : effectiveEnd)),
-                PosUi.DatePickerField("To", effectiveEnd, next => onRangeChanged("custom", effectiveStart > next ? next : effectiveStart, next)),
+                PosUi.DatePickerField("From", effectiveStart, next => onRangeChanged("custom", next, effectiveEnd < next ? next : effectiveEnd))
+                    .Margin(0, 0, 8, 6),
+                PosUi.DatePickerField("To", effectiveEnd, next => onRangeChanged("custom", effectiveStart > next ? next : effectiveStart, next))
+                    .Margin(0, 0, 8, 6),
                 PosUi.SecondaryButton("Clear", () => onRangeChanged("today", null, null))
-            }.Spacing(8));
+                    .Margin(0, 0, 0, 6)
+            }.Wrap(FlexWrap.Wrap));
         }
 
         return stack;

@@ -110,6 +110,11 @@ jobs:
             cp "$MAC_ZIP" "release-assets/jaspos-${TAG}-macos-arm64.app.zip"
           fi
 
+          IOS_IPA=$(find release-downloads/jaspos-ios-arm64 -name "*.ipa" | head -n 1)
+          if [ -n "$IOS_IPA" ]; then
+            cp "$IOS_IPA" "release-assets/jaspos-${TAG}-ios-arm64-unsigned.ipa"
+          fi
+
           ls -lh release-assets/
 
       - name: Ensure release notes file exists

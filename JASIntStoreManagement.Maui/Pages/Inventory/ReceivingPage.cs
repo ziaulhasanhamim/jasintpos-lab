@@ -389,7 +389,7 @@ public sealed partial class ReceivingPage : HookComponent
             workspace,
 
             completed is not null
-                ? RenderCompletedModal(completed, currency, () => setCompleted(null))
+                ? RenderCompletedModal(completed, currency, () => setCompleted(null), isCompact)
                 : BoxView().WidthRequest(0),
 
             showCreateSupplier
@@ -401,7 +401,8 @@ public sealed partial class ReceivingPage : HookComponent
                         setSavingSupplier, setError, setShowCreateSupplier,
                         setNewSupName, setNewSupPhone, setNewSupOpeningDue,
                         setSupplierId, setSupplierLabel, setSupplierBalance, setNotice, setReloadTick),
-                    () => setShowCreateSupplier(false))
+                    () => setShowCreateSupplier(false),
+                    isCompact)
                 : BoxView().WidthRequest(0),
 
             RenderPickerOverlay(
@@ -912,7 +913,7 @@ public sealed partial class ReceivingPage : HookComponent
         .Padding(10, 8);
     }
 
-    private static VisualNode RenderCompletedModal(ReceiveResult completed, string currency, Action onClose) =>
+    private static VisualNode RenderCompletedModal(ReceiveResult completed, string currency, Action onClose, bool isCompact) =>
         PosUi.ModalOverlay(
             new MauiReactor.VStack
             {
@@ -928,7 +929,8 @@ public sealed partial class ReceivingPage : HookComponent
                 PosUi.PrimaryButton("Done", onClose, bg: PosColors.Success)
             }.Spacing(12),
             onClose,
-            title: "Receiving Recorded");
+            title: "Receiving Recorded",
+            isCompact: isCompact);
 
     private static VisualNode RenderCreateSupplierModal(
         string newSupName, Action<string> setNewSupName,
@@ -936,7 +938,8 @@ public sealed partial class ReceivingPage : HookComponent
         string newSupOpeningDue, Action<string> setNewSupOpeningDue,
         bool savingSupplier,
         Action onCreate,
-        Action onClose) =>
+        Action onClose,
+        bool isCompact) =>
         PosUi.ModalOverlay(
             new MauiReactor.VStack
             {
@@ -955,7 +958,8 @@ public sealed partial class ReceivingPage : HookComponent
                 }.Spacing(10).HEnd()
             }.Spacing(12),
             onClose,
-            title: "New Supplier");
+            title: "New Supplier",
+            isCompact: isCompact);
 
     private static VisualNode RenderPickerOverlay(
         PosApiClient api,

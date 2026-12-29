@@ -17,9 +17,9 @@ permissions:
 
 jobs:
   build-android:
-    name: Android APK (Skia Release)
+    name: Android APK (Skia Release + R2R)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -31,13 +31,14 @@ jobs:
           java-version: '21'
       - name: Install Android workload
         run: dotnet workload install android
-      - name: Build Android APK
+      - name: Build Android APK (Self-Contained + ReadyToRun)
         run: |
           dotnet publish JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj \
             -f net11.0-android -c Release \
             -p:MauiTargetFrameworks=net11.0-android \
             -p:RuntimeIdentifier=android-arm64 \
-            -p:PublishTrimmed=false \
+            -p:PublishTrimmed=true \
+            -p:PublishReadyToRun=true \
             -p:PosServerUrl="https://jasintpos-lab.onrender.com" \
             -o artifacts/android
       - uses: actions/upload-artifact@v4
@@ -46,7 +47,7 @@ jobs:
           path: artifacts/android/*-Signed.apk
 
   build-windows:
-    name: Windows x64 (Skia Win32)
+    name: Windows x64 (Skia Win32 + R2R)
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -54,7 +55,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - name: Build Windows App (Self-Contained)
+      - name: Build Windows App (Self-Contained + ReadyToRun)
         run: |
           dotnet publish JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj `
             -f net11.0-windows -c Release `
@@ -109,7 +110,7 @@ jobs:
           path: artifacts/windows/*
 
   build-macos:
-    name: macOS arm64 (Skia Metal)
+    name: macOS arm64 (Skia Metal + R2R)
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -119,18 +120,32 @@ jobs:
           global-json-file: global.json
       - name: Install macOS workload
         run: dotnet workload install macos
-      - name: Build macOS (Skia Metal)
+      - name: Select latest Xcode on runner
         run: |
-          dotnet build JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj \
+          LATEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$LATEST_XCODE" ]; then
+            echo "Selecting Xcode: $LATEST_XCODE"
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+      - name: Publish macOS (Self-Contained + ReadyToRun)
+        run: |
+          dotnet publish JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj \
             -f net11.0-macos -c Release \
             -p:MauiTargetFrameworks=net11.0-macos \
             -p:RuntimeIdentifier=osx-arm64 \
+            -p:SelfContained=true \
+            -p:PublishReadyToRun=true \
             -p:ValidateXcodeVersion=false \
+            -p:Registrar=dynamic \
             -p:PosServerUrl="https://jasintpos-lab.onrender.com"
       - name: Package macOS app archive
         run: |
           mkdir -p artifacts/macos
-          MAC_APP=$(find JASIntStoreManagement.Maui/bin/Release/net11.0-macos/osx-arm64 -maxdepth 3 -name "*.app" | head -n 1)
+          MAC_APP=$(find JASIntStoreManagement.Maui/bin/Release/net11.0-macos/osx-arm64/publish -maxdepth 2 -name "*.app" 2>/dev/null | head -n 1)
+          if [ -z "$MAC_APP" ]; then
+            MAC_APP=$(find JASIntStoreManagement.Maui/bin/Release/net11.0-macos/osx-arm64 -maxdepth 4 -name "*.app" | head -n 1)
+          fi
           if [ -z "$MAC_APP" ]; then
             echo "Missing expected .app bundle"
             exit 1
@@ -142,3 +157,52 @@ jobs:
         with:
           name: jaspos-macos-arm64
           path: artifacts/macos/*.zip
+
+  build-ios:
+    name: iOS arm64 (Skia Metal, unsigned IPA)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Install iOS workload
+        run: dotnet workload install ios
+      - name: Select latest Xcode on runner
+        run: |
+          LATEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$LATEST_XCODE" ]; then
+            echo "Selecting Xcode: $LATEST_XCODE"
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+      - name: Publish iOS (Self-Contained Native AOT, unsigned)
+        run: |
+          dotnet publish JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj \
+            -f net11.0-ios -c Release \
+            -p:MauiTargetFrameworks=net11.0-ios \
+            -p:RuntimeIdentifier=ios-arm64 \
+            -p:CodesignKey="" \
+            -p:EnableCodeSigning=false \
+            -p:ValidateXcodeVersion=false \
+            -p:Registrar=dynamic \
+            -p:MtouchLink=SdkOnly \
+            -p:PosServerUrl="https://jasintpos-lab.onrender.com"
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p artifacts/ios payload-work/Payload
+          IOS_APP=$(find JASIntStoreManagement.Maui/bin/Release/net11.0-ios/ios-arm64/publish -maxdepth 2 -name "*.app" 2>/dev/null | head -n 1)
+          if [ -z "$IOS_APP" ]; then
+            IOS_APP=$(find JASIntStoreManagement.Maui/bin/Release/net11.0-ios/ios-arm64 -maxdepth 4 -name "*.app" | head -n 1)
+          fi
+          if [ -z "$IOS_APP" ]; then
+            echo "Missing expected iOS .app bundle"
+            exit 1
+          fi
+          cp -R "$IOS_APP" payload-work/Payload/
+          (cd payload-work && zip -rq ../artifacts/ios/jaspos-ios-arm64-unsigned.ipa Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jaspos-ios-arm64
+          path: artifacts/ios/*.ipa

@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using JASIntStoreManagement.Maui.Helpers;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using MauiReactor.Shapes;
+using Microsoft.Maui.Platform.Skia;
 using MauiReactor;
 
 namespace JASIntStoreManagement.Maui.Components;
@@ -90,25 +91,21 @@ public static class PosUi
         Card(child, padding, background, stroke, cornerRadius)
             .OnClickableTap(onTap);
 
-    public static MauiReactor.Border Pill(
+    public static ShinyPillView Pill(
         string text,
         Color background,
         Color foreground,
         Color? border = null,
         double fontSize = 11) =>
-        new MauiReactor.Border(
-            new MauiReactor.Label(text)
-                .FontSize(fontSize)
-                .FontAttributes(FontAttributes.Bold)
-                .TextColor(foreground)
-                .VCenter()
-        )
-        .StrokeShape(new RoundRectangle().CornerRadius(999))
-        .Stroke(border ?? Colors.Transparent)
-        .StrokeThickness(border is null ? 0 : 1)
-        .BackgroundColor(background)
-        .Padding(10, 4)
-        .VStart();
+        new ShinyPillView()
+            .Text(text)
+            .PillColor(background)
+            .PillTextColor(foreground)
+            .PillBorderColor(border ?? Colors.Transparent)
+            .FontSize(fontSize)
+            .FontAttributes(FontAttributes.Bold)
+            .CornerRadius(999)
+            .VStart();
 
     public static MauiReactor.Border ChipButton(
         string text,
@@ -275,6 +272,7 @@ public static class PosUi
                 if (entry is null || ReferenceEquals(holder.Native, entry)) return;
                 holder.Native = entry;
                 holder.LastSynced = value;
+                SkiaViewProperties.SetShowFrame(entry, false);
                 entry.Text = value;
                 entry.TextChanged += (_, args) =>
                 {
@@ -340,28 +338,33 @@ public static class PosUi
         var content = Card(
             new MauiReactor.VStack
             {
-                new MauiReactor.HStack
+                new MauiReactor.Grid
                 {
                     new MauiReactor.Label(label)
                         .FontSize(12)
                         .FontAttributes(FontAttributes.Bold)
                         .TextColor(PosColors.TextSecondary)
-                        .VCenter(),
+                        .LineBreakMode(LineBreakMode.TailTruncation)
+                        .VCenter()
+                        .GridColumn(0),
 
                     string.IsNullOrWhiteSpace(badge)
-                        ? new MauiReactor.Label("")
-                        : Pill(badge, accentSoft, accentColor)
+                        ? new MauiReactor.BoxView().WidthRequest(0).GridColumn(1)
+                        : Pill(badge, accentSoft, accentColor).GridColumn(1).Margin(6, 0, 0, 0)
                 }
-                .Spacing(8),
+                .Rows("Auto")
+                .Columns("*,Auto"),
 
                 new MauiReactor.Label(value)
                     .FontSize(22)
                     .FontAttributes(FontAttributes.Bold)
-                    .TextColor(PosColors.TextPrimary),
+                    .TextColor(PosColors.TextPrimary)
+                    .LineBreakMode(LineBreakMode.TailTruncation),
 
                 new MauiReactor.Label(subtitle)
                     .FontSize(12)
                     .TextColor(PosColors.TextMuted)
+                    .LineBreakMode(LineBreakMode.TailTruncation)
             }
             .Spacing(6)
         );
@@ -405,35 +408,22 @@ public static class PosUi
                 .BaseColor(PosColors.SurfaceMuted)
                 .ShimmerColor(PosColors.SurfaceHover)
                 .ShimmerEnabled(true)
-                .HeightRequest(82),
+                .HeightRequest(82)
+                .HFill()
+                .MaximumWidthRequest(460)
+                .HCenter(),
 
-            new MauiReactor.HStack
-            {
-                new MauiReactor.ActivityIndicator()
-                    .IsRunning(true)
-                    .HeightRequest(16)
-                    .WidthRequest(16),
-                new MauiReactor.Label(message)
-                    .FontSize(12)
-                    .TextColor(PosColors.TextSecondary)
-                    .VCenter()
-            }
-            .Spacing(8)
-            .HCenter()
+            new MauiReactor.Label(message)
+                .FontSize(12)
+                .TextColor(PosColors.TextSecondary)
+                .HCenter()
         }
         .Spacing(10)
         .Padding(4, 12);
 
-    public static VisualNode ModalOverlay(VisualNode dialog, Action onBackdropTap, string? title = null, bool isCompact = false, double maxWidth = 580) =>
-        new MauiReactor.Grid
-        {
-            new ShinyFrostedGlassView()
-                .BlurRadius(10)
-                .TintColor(Color.FromRgb(15, 23, 42))
-                .TintOpacity(0.45)
-                .OnTapped(onBackdropTap),
-
-            new MauiReactor.Border(
+    public static VisualNode ModalOverlay(VisualNode dialog, Action onBackdropTap, string? title = null, bool isCompact = false, double maxWidth = 580)
+    {
+        var modalCard = new MauiReactor.Border(
                 new MauiReactor.Grid
                 {
                     new MauiReactor.Grid
@@ -443,6 +433,7 @@ public static class PosUi
                                 .FontSize(isCompact ? 16 : 18)
                                 .FontAttributes(FontAttributes.Bold)
                                 .TextColor(PosColors.TextPrimary)
+                                .LineBreakMode(LineBreakMode.TailTruncation)
                                 .VCenter()
                                 .GridColumn(0)
                             : new MauiReactor.Label("").GridColumn(0),
@@ -478,36 +469,66 @@ public static class PosUi
             .StrokeThickness(1)
             .BackgroundColor(PosColors.Surface)
             .Padding(isCompact ? 14 : 20)
-            .MaximumWidthRequest(maxWidth)
-            .MaximumHeightRequest(740)
-            .HCenter()
             .VCenter()
-            .Margin(isCompact ? 10 : 20, isCompact ? 14 : 20)
-            .AnimateEnter(14, 180)
+            .AnimateEnter(14, 180);
+
+        if (isCompact)
+        {
+            modalCard
+                .HFill()
+                .Margin(10, 14);
+        }
+        else
+        {
+            modalCard
+                .HCenter()
+                .MaximumWidthRequest(maxWidth)
+                .MaximumHeightRequest(740)
+                .Margin(20, 20);
+        }
+
+        return new MauiReactor.Grid
+        {
+            new ShinyFrostedGlassView()
+                .BlurRadius(10)
+                .TintColor(Color.FromRgb(15, 23, 42))
+                .TintOpacity(0.45)
+                .InputTransparent(true),
+
+            new MauiReactor.BoxView()
+                .Color(Colors.Transparent)
+                .OnTapped(onBackdropTap),
+
+            modalCard
         }
         .Rows("*")
         .Columns("*");
+    }
 
-    public static MauiReactor.Border DatePickerField(string label, DateOnly date, Action<DateOnly> onChange) =>
-        new MauiReactor.Border(
+    public static MauiReactor.Border DatePickerField(string label, DateOnly date, Action<DateOnly> onChange)
+    {
+        var picker = new MauiReactor.DatePicker()
+            .Date(date.ToDateTime(TimeOnly.MinValue))
+            .Format("yyyy-MM-dd")
+            .TextColor(PosColors.TextPrimary)
+            .FontSize(13)
+            .OnDateSelected((_, args) =>
+            {
+                if (args.NewDate is DateTime dt)
+                {
+                    onChange(DateOnly.FromDateTime(dt));
+                }
+            });
+        picker.SetProperty(SkiaViewProperties.ShowFrameProperty, false);
+
+        return new MauiReactor.Border(
             new MauiReactor.VStack
             {
                 new MauiReactor.Label(label.ToUpperInvariant())
                     .FontSize(10)
                     .FontAttributes(FontAttributes.Bold)
                     .TextColor(PosColors.TextMuted),
-                new MauiReactor.DatePicker()
-                    .Date(date.ToDateTime(TimeOnly.MinValue))
-                    .Format("yyyy-MM-dd")
-                    .TextColor(PosColors.TextPrimary)
-                    .FontSize(13)
-                    .OnDateSelected((_, args) =>
-                    {
-                        if (args.NewDate is DateTime dt)
-                        {
-                            onChange(DateOnly.FromDateTime(dt));
-                        }
-                    })
+                picker
             }.Spacing(1)
         )
         .StrokeShape(new RoundRectangle().CornerRadius(10))
@@ -515,6 +536,7 @@ public static class PosUi
         .StrokeThickness(1)
         .BackgroundColor(PosColors.Surface)
         .Padding(10, 4);
+    }
 
     public static MauiReactor.Border EmptyCard(string title, string subtitle) =>
         Card(

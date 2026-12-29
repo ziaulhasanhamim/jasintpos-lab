@@ -3,6 +3,7 @@ using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
 using MauiReactor.Shapes;
+using Shiny.Maui.Controls.DataGrid;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
@@ -436,27 +437,26 @@ public sealed partial class ReportsPage : HookComponent
             {
                 PosUi.KpiCard("Sales Total", PosFormat.Money(r.Total, currency), $"{r.Count} invoices · Paid {PosFormat.Money(r.Paid, currency)}", $"{r.Range.Start:MM-dd}→{r.Range.End:MM-dd}", PosColors.Primary, PosColors.PrimarySoft).GridColumn(0).Margin(0, 0, 6, 0),
                 PosUi.KpiCard("Gross Profit", r.Profit.HasValue ? PosFormat.Money(r.Profit.Value, currency) : "—", r.Cost.HasValue ? $"COGS: {PosFormat.Money(r.Cost.Value, currency)}" : "Permission hidden", null, PosColors.Success, PosColors.SuccessSoft).GridColumn(1).Margin(6, 0, 0, 0)
-            }.Rows("Auto").Columns("*,*")
-        }.Spacing(8);
+            }.Rows("Auto").Columns("*,*"),
 
-        foreach (var row in r.Rows)
-        {
-            var cap = row;
-            stack.Add(PosUi.ClickableCard(new MauiReactor.Grid
-            {
-                new MauiReactor.VStack
-                {
-                    new MauiReactor.Label($"{cap.Number} · {cap.Party}").FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
-                    new MauiReactor.Label($"{cap.At.ToLocalTime():yyyy-MM-dd HH:mm} · Paid {PosFormat.Money(cap.Paid, currency)} · Tap for PDF bill").FontSize(11).TextColor(PosColors.TextMuted)
-                }.GridColumn(0),
-                PosUi.Pill(PosFormat.Money(cap.Total, currency), PosColors.PrimarySoft, PosColors.Primary).GridColumn(1)
-            }.Rows("Auto").Columns("*,Auto"), () => onOpenBill(cap.Id, "a4"), padding: new Thickness(12))
-            .WithContextMenu(
-                new PosContextAction("Full A4 Invoice (PDF)", () => onOpenBill(cap.Id, "a4")),
-                new PosContextAction("80mm Thermal Receipt (PDF)", () => onOpenBill(cap.Id, "thermal")),
-                new PosContextAction("80mm Raw Text Receipt", () => onOpenBill(cap.Id, "text80"))));
-        }
-        stack.Add(PosUi.PaginationBar(page, 30, r.Count, setPage, isCompact: isCompact));
+            PosShinyWidgets.DataGrid<ReportRow>(
+                r.Rows,
+                () =>
+                [
+                    new DataGridColumn { Title = "Invoice #", Width = new GridLength(1.1, GridUnitType.Star), Sortable = true, ValueGetter = o => ((ReportRow)o).Number },
+                    new DataGridColumn { Title = "Customer", Width = new GridLength(1.5, GridUnitType.Star), Sortable = true, ValueGetter = o => ((ReportRow)o).Party },
+                    new DataGridColumn { Title = "Date", Width = new GridLength(1.15, GridUnitType.Star), Sortable = true, ValueGetter = o => ((ReportRow)o).At.ToLocalTime(), TextFormatter = v => v is DateTimeOffset dt ? dt.ToString("yyyy-MM-dd HH:mm") : "" },
+                    new DataGridColumn { Title = "Paid", Width = new GridLength(0.95, GridUnitType.Star), Sortable = true, Alignment = DataGridCellAlignment.End, ValueGetter = o => ((ReportRow)o).Paid, TextFormatter = v => v is decimal d ? PosFormat.Money(d, currency) : "" },
+                    new DataGridColumn { Title = "Total", Width = new GridLength(1.0, GridUnitType.Star), Sortable = true, Alignment = DataGridCellAlignment.End, ValueGetter = o => ((ReportRow)o).Total, TextFormatter = v => v is decimal d ? PosFormat.Money(d, currency) : "" }
+                ],
+                onRowSelected: row => onOpenBill(row.Id, "a4"),
+                isCompact: isCompact,
+                emptyText: "No sales in this period",
+                heightRequest: isCompact ? 380 : 460,
+                key: $"sales-report-dg-{isCompact}"),
+
+            PosUi.PaginationBar(page, 30, r.Count, setPage, isCompact: isCompact)
+        }.Spacing(8);
         return stack;
     }
 
@@ -497,18 +497,21 @@ public sealed partial class ReportsPage : HookComponent
             }.Spacing(4), padding: new Thickness(10)));
         }
 
-        foreach (var c in r.Customers.Take(60))
-        {
-            stack.Add(PosUi.Card(new MauiReactor.Grid
-            {
-                new MauiReactor.VStack
-                {
-                    new MauiReactor.Label($"{c.Name} · {c.Segment}").FontSize(13).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
-                    new MauiReactor.Label($"{c.OrderCount} orders · Avg {PosFormat.Money(c.AverageOrderValue, currency)} · Due {PosFormat.Money(c.CurrentBalance, currency)}").FontSize(11).TextColor(PosColors.TextSecondary)
-                }.GridColumn(0),
-                PosUi.Pill(PosFormat.Money(c.TotalSpend, currency), c.Segment == CustomerSegment.Vip ? PosColors.SuccessSoft : PosColors.PrimarySoft, c.Segment == CustomerSegment.Vip ? PosColors.SuccessText : PosColors.Primary).GridColumn(1)
-            }.Rows("Auto").Columns("*,Auto"), padding: new Thickness(10)));
-        }
+        var custRows = r.Customers.Take(60).ToArray();
+        stack.Add(PosShinyWidgets.DataGrid<CustomerAnalyticsRow>(
+            custRows,
+            () =>
+            [
+                new DataGridColumn { Title = "Customer", Width = new GridLength(1.6, GridUnitType.Star), Sortable = true, ValueGetter = o => ((CustomerAnalyticsRow)o).Name },
+                new DataGridColumn { Title = "Segment", Width = new GridLength(0.95, GridUnitType.Star), Sortable = true, ValueGetter = o => ((CustomerAnalyticsRow)o).Segment.ToString() },
+                new DataGridColumn { Title = "Orders", Width = new GridLength(0.7, GridUnitType.Star), Sortable = true, Alignment = DataGridCellAlignment.End, ValueGetter = o => ((CustomerAnalyticsRow)o).OrderCount },
+                new DataGridColumn { Title = "Avg Order", Width = new GridLength(1.0, GridUnitType.Star), Sortable = true, Alignment = DataGridCellAlignment.End, ValueGetter = o => ((CustomerAnalyticsRow)o).AverageOrderValue, TextFormatter = v => v is decimal d ? PosFormat.Money(d, currency) : "" },
+                new DataGridColumn { Title = "Due", Width = new GridLength(0.95, GridUnitType.Star), Sortable = true, Alignment = DataGridCellAlignment.End, ValueGetter = o => ((CustomerAnalyticsRow)o).CurrentBalance, TextFormatter = v => v is decimal d ? PosFormat.Money(d, currency) : "" },
+                new DataGridColumn { Title = "Total Spend", Width = new GridLength(1.1, GridUnitType.Star), Sortable = true, Alignment = DataGridCellAlignment.End, ValueGetter = o => ((CustomerAnalyticsRow)o).TotalSpend, TextFormatter = v => v is decimal d ? PosFormat.Money(d, currency) : "" }
+            ],
+            emptyText: "No customer rows",
+            heightRequest: 400,
+            key: "cust-analytics-dg"));
         return stack;
     }
 

@@ -28,7 +28,11 @@ public static class MauiProgram
 
         builder
             .UseSkiaThemes()
-            .UseShinyControls()
+            .UseShinyControls(cfg => cfg
+                .UseAuroraTheme()
+                .UsePageTransitions(
+                    Shiny.Maui.Controls.PageTransitionType.FadeThrough,
+                    duration: TimeSpan.FromMilliseconds(220)))
             .UseDrawnSkia()
             .UseShinyControlsDrawn();
 

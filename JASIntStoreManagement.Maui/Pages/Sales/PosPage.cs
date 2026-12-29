@@ -6,6 +6,8 @@ using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
 using MauiReactor.Shapes;
+using Shiny.Maui.Controls;
+using Shiny.Maui.Controls.Toast;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
@@ -121,6 +123,9 @@ public sealed partial class PosPage : HookComponent
     [Inject] private readonly PosApiClient _api;
     [Inject] private readonly PosRealtimeClient _realtime;
     [Inject] private readonly ReceiptPrintService _printService;
+    [Inject] private readonly IToaster _toaster;
+    [Inject] private readonly IConfettiService _confetti;
+    [Inject] private readonly IProgressLineService _progress;
     [Param] private readonly IParameter<PosAppSession> _session;
     [Param] private readonly IParameter<BillNavigationArgs> _billArgs;
 
@@ -441,11 +446,13 @@ public sealed partial class PosPage : HookComponent
                 api, user, options, requestId, locationId, customerId, cart, discount, tendered,
                 payments, notes, requiresDelivery, deliveryCharge, deliveryCourier, trackingNumber,
                 originalSaleId, complete: false, submitting, optionsTick, currency,
+                _toaster, _confetti, _progress,
                 setSubmitting, setError, setNotice, OpenBillPage, setOptionsTick, setCatalogTick, catalogTick, resetSale),
             () => _ = SubmitSaleAsync(
                 api, user, options, requestId, locationId, customerId, cart, discount, tendered,
                 payments, notes, requiresDelivery, deliveryCharge, deliveryCourier, trackingNumber,
                 originalSaleId, complete: true, submitting, optionsTick, currency,
+                _toaster, _confetti, _progress,
                 setSubmitting, setError, setNotice, OpenBillPage, setOptionsTick, setCatalogTick, catalogTick, resetSale),
             resetSale);
 
@@ -488,7 +495,8 @@ public sealed partial class PosPage : HookComponent
                     editingLine, currency, editQtyText, editPriceText, editLineDiscText,
                     setEditQtyText, setEditPriceText, setEditLineDiscText,
                     () => ApplyLineEdit(editingLine, editQtyText, editPriceText, editLineDiscText, updateCart, () => setEditingLine(null), setError),
-                    () => setEditingLine(null))
+                    () => setEditingLine(null),
+                    isCompact)
                     .GridRowSpan(3)
                 : (VisualNode)BoxView().HeightRequest(0),
 
@@ -506,7 +514,7 @@ public sealed partial class PosPage : HookComponent
                 ? RenderNewCustomerModal(
                     newCustomerName, newCustomerPhone, savingCustomer,
                     setNewCustomerName, setNewCustomerPhone,
-                    () => _ = CreateQuickCustomerAsync(api, optionsTick, savingCustomer, newCustomerName, newCustomerPhone, setSavingCustomer, setError, setShowCustomerModal, setNewCustomerName, setNewCustomerPhone, setCustomerId, setCustomerSummary, setOptionsTick, setNotice),
+                    () => _ = CreateQuickCustomerAsync(api, optionsTick, savingCustomer, newCustomerName, newCustomerPhone, _toaster, setSavingCustomer, setError, setShowCustomerModal, setNewCustomerName, setNewCustomerPhone, setCustomerId, setCustomerSummary, setOptionsTick, setNotice),
                     () => setShowCustomerModal(false), isCompact)
                     .GridRowSpan(3)
                 : (VisualNode)BoxView().HeightRequest(0),
@@ -721,22 +729,13 @@ public sealed partial class PosPage : HookComponent
         );
     }
 
-    private static MauiReactor.CollectionView RenderProductGrid(
+    private static VisualNode RenderProductGrid(
         IReadOnlyList<SalesProduct> products,
         PosCartBadgeTracker badgeTracker,
         string currency,
         bool isCompact,
-        Action<SalesProduct> onSelect)
-    {
-        var cols = isCompact ? 2 : 3;
-        return new MauiReactor.CollectionView()
-            .ItemSizingStrategy(ItemSizingStrategy.MeasureFirstItem)
-            .ItemsSource(products, item => RenderProductCard(item, badgeTracker, currency, isCompact, onSelect))
-            .ItemsLayout(
-                new MauiReactor.VerticalGridItemsLayout(cols)
-                    .HorizontalItemSpacing(8)
-                    .VerticalItemSpacing(8));
-    }
+        Action<SalesProduct> onSelect) =>
+        PosShinyWidgets.ProductVirtualizedGrid(products, badgeTracker, currency, isCompact, onSelect);
 
     private static MauiReactor.Border RenderProductCard(SalesProduct item, PosCartBadgeTracker badgeTracker, string currency, bool isCompact, Action<SalesProduct> onSelect)
     {
@@ -988,6 +987,7 @@ public sealed partial class PosPage : HookComponent
                 tape.Add(RenderCartLine(
                     captured,
                     currency,
+                    isCompact,
                     () => onEditLine(captured),
                     d => onAdjustQty(captured.Product.Id, d),
                     () => onRemoveLine(captured.Product.Id)));
@@ -1050,124 +1050,160 @@ public sealed partial class PosPage : HookComponent
             }.Spacing(6)
         ).Orientation(ScrollOrientation.Horizontal);
 
-        return PosUi.Card(
+        var headerBlock = new MauiReactor.VStack
+        {
             new MauiReactor.Grid
             {
-                // Customer & Discount Header
-                new MauiReactor.VStack
+                PosUi.SelectorField(
+                    "Customer",
+                    customerName,
+                    customerId.HasValue
+                        ? (customerBal > 0 ? $"Previous Due: {PosFormat.Money(customerBal, currency)}" : (customerBal < 0 ? $"Credit: {PosFormat.Money(-customerBal, currency)}" : "Account Settled"))
+                        : "Tap to select or add customer",
+                    onPickCustomer,
+                    customerId.HasValue ? onClearCustomer : null,
+                    customerId.HasValue).GridColumn(0),
+                PosUi.SecondaryButton("+ New", onNewCustomer).GridColumn(1).Margin(6, 0, 0, 0)
+            }.Rows("Auto").Columns("*,Auto"),
+
+            originalSaleId.HasValue
+                ? PosUi.Banner($"Return / Exchange Mode against Sale #{originalSaleId.Value}", isError: false)
+                : (VisualNode)new MauiReactor.BoxView().HeightRequest(0)
+        }.Spacing(6);
+
+        VisualNode deliveryFieldsNode = !requiresDelivery
+            ? (VisualNode)new MauiReactor.BoxView().HeightRequest(0)
+            : isCompact
+                ? new MauiReactor.VStack
                 {
                     new MauiReactor.Grid
                     {
-                        PosUi.SelectorField(
-                            "Customer",
-                            customerName,
-                            customerId.HasValue
-                                ? (customerBal > 0 ? $"Previous Due: {PosFormat.Money(customerBal, currency)}" : (customerBal < 0 ? $"Credit: {PosFormat.Money(-customerBal, currency)}" : "Account Settled"))
-                                : "Tap to select or add customer",
-                            onPickCustomer,
-                            customerId.HasValue ? onClearCustomer : null,
-                            customerId.HasValue).GridColumn(0),
-                        PosUi.SecondaryButton("+ New", onNewCustomer).GridColumn(1).Margin(6, 0, 0, 0)
-                    }.Rows("Auto").Columns("*,Auto"),
+                        PosUi.InputField("Charge", deliveryChargeText, onDeliveryCharge, "0", keyboard: Keyboard.Numeric).GridColumn(0).Margin(0, 0, 4, 0),
+                        PosUi.InputField("Courier", deliveryCourier, onDeliveryCourier, "Pathao / Steadfast").GridColumn(1).Margin(4, 0, 0, 0)
+                    }.Rows("Auto").Columns("*,*"),
+                    PosUi.InputField("Tracking", trackingNumber, onTrackingNumber, "TRK...")
+                }.Spacing(6)
+                : new MauiReactor.Grid
+                {
+                    PosUi.InputField("Charge", deliveryChargeText, onDeliveryCharge, "0", keyboard: Keyboard.Numeric).GridColumn(0),
+                    PosUi.InputField("Courier", deliveryCourier, onDeliveryCourier, "Pathao / Steadfast").GridColumn(1).Margin(6, 0, 0, 0),
+                    PosUi.InputField("Tracking", trackingNumber, onTrackingNumber, "TRK...").GridColumn(2).Margin(6, 0, 0, 0)
+                }.Rows("Auto").Columns("0.8*,1*,1*");
 
-                    originalSaleId.HasValue
-                        ? PosUi.Banner($"Return / Exchange Mode against Sale #{originalSaleId.Value}", isError: false)
-                        : (VisualNode)new MauiReactor.BoxView().HeightRequest(0)
-                }.Spacing(6).GridRow(0).Margin(0, 0, 0, 8),
+        var footerContent = new MauiReactor.VStack
+        {
+            new MauiReactor.BoxView().HeightRequest(1).Color(PosColors.Border),
 
-                // Scrollable Receipt Tape
-                new MauiReactor.ScrollView(tape).GridRow(1),
+            user.HasPolicy(PosPolicies.ApplyDiscount)
+                ? new MauiReactor.Grid
+                {
+                    PosUi.InputField(discountPercent ? "Discount (%)" : $"Discount ({currency})", discountText, onDiscountText, "0", keyboard: Keyboard.Numeric).GridColumn(0),
+                    PosUi.SecondaryButton(discountPercent ? "Switch to Flat" : "Switch to %", onToggleDiscountMode).VEnd().GridColumn(1).Margin(6, 0, 0, 0)
+                }.Rows("Auto").Columns("*,Auto")
+                : (VisualNode)new MauiReactor.BoxView().HeightRequest(0),
 
-                // Totals + Split Payments + Actions
-                new MauiReactor.ScrollView(
-                    new MauiReactor.VStack
+            deliveryFeatureEnabled
+                ? new MauiReactor.VStack
+                {
+                    new MauiReactor.HStack
                     {
-                        new MauiReactor.BoxView().HeightRequest(1).Color(PosColors.Border),
+                        PosUi.ChipButton(requiresDelivery ? "Delivery / COD: ON" : "+ Online Delivery / COD", requiresDelivery, onToggleDelivery, PosColors.Info)
+                    },
+                    deliveryFieldsNode
+                }.Spacing(6)
+                : (VisualNode)new MauiReactor.BoxView().HeightRequest(0),
 
-                        user.HasPolicy(PosPolicies.ApplyDiscount)
-                            ? new MauiReactor.Grid
-                            {
-                                PosUi.InputField(discountPercent ? "Discount (%)" : $"Discount ({currency})", discountText, onDiscountText, "0", keyboard: Keyboard.Numeric).GridColumn(0),
-                                PosUi.SecondaryButton(discountPercent ? "Switch to Flat" : "Switch to %", onToggleDiscountMode).VEnd().GridColumn(1).Margin(6, 0, 0, 0)
-                            }.Rows("Auto").Columns("*,Auto")
-                            : (VisualNode)new MauiReactor.BoxView().HeightRequest(0),
-
-                        deliveryFeatureEnabled
-                            ? new MauiReactor.VStack
-                            {
-                                new MauiReactor.HStack
-                                {
-                                    PosUi.ChipButton(requiresDelivery ? "Delivery / COD: ON" : "+ Online Delivery / COD", requiresDelivery, onToggleDelivery, PosColors.Info)
-                                },
-                                requiresDelivery
-                                    ? new MauiReactor.Grid
-                                    {
-                                        PosUi.InputField("Charge", deliveryChargeText, onDeliveryCharge, "0", keyboard: Keyboard.Numeric).GridColumn(0),
-                                        PosUi.InputField("Courier", deliveryCourier, onDeliveryCourier, "Pathao / Steadfast").GridColumn(1).Margin(6, 0, 0, 0),
-                                        PosUi.InputField("Tracking", trackingNumber, onTrackingNumber, "TRK...").GridColumn(2).Margin(6, 0, 0, 0)
-                                    }.Rows("Auto").Columns("0.8*,1*,1*")
-                                    : (VisualNode)new MauiReactor.BoxView().HeightRequest(0)
-                            }.Spacing(6)
-                            : (VisualNode)new MauiReactor.BoxView().HeightRequest(0),
-
-                        new MauiReactor.VStack
-                        {
-                            new MauiReactor.Grid
-                            {
-                                new MauiReactor.Label("Subtotal").FontSize(12).TextColor(PosColors.TextSecondary).GridColumn(0),
-                                new MauiReactor.Label(PosFormat.Money(subtotal, currency)).FontSize(12).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary).GridColumn(1)
-                            }.Rows("Auto").Columns("*,Auto"),
-                            discount > 0
-                                ? new MauiReactor.Grid
-                                {
-                                    new MauiReactor.Label("Discount").FontSize(12).TextColor(PosColors.SuccessText).GridColumn(0),
-                                    new MauiReactor.Label($"-{PosFormat.Money(discount, currency)}").FontSize(12).FontAttributes(FontAttributes.Bold).TextColor(PosColors.SuccessText).GridColumn(1)
-                                }.Rows("Auto").Columns("*,Auto")
-                                : (VisualNode)new MauiReactor.BoxView().HeightRequest(0),
-                            new MauiReactor.Grid
-                            {
-                                new MauiReactor.Label("NET PAYABLE").FontSize(15).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary).GridColumn(0),
-                                new MauiReactor.Label(PosFormat.Money(total, currency)).FontSize(20).FontAttributes(FontAttributes.Bold).TextColor(PosColors.Primary).GridColumn(1)
-                            }.Rows("Auto").Columns("*,Auto")
-                        }.Spacing(3),
-
+            new MauiReactor.VStack
+            {
+                new MauiReactor.Grid
+                {
+                    new MauiReactor.Label("Subtotal").FontSize(12).TextColor(PosColors.TextSecondary).GridColumn(0),
+                    new MauiReactor.Label(PosFormat.Money(subtotal, currency)).FontSize(12).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary).GridColumn(1)
+                }.Rows("Auto").Columns("*,Auto"),
+                discount > 0
+                    ? new MauiReactor.Grid
+                    {
+                        new MauiReactor.Label("Discount").FontSize(12).TextColor(PosColors.SuccessText).GridColumn(0),
+                        new MauiReactor.Label($"-{PosFormat.Money(discount, currency)}").FontSize(12).FontAttributes(FontAttributes.Bold).TextColor(PosColors.SuccessText).GridColumn(1)
+                    }.Rows("Auto").Columns("*,Auto")
+                    : (VisualNode)new MauiReactor.BoxView().HeightRequest(0),
+                new ShinyShineBorder
+                {
+                    new MauiReactor.Border(
                         new MauiReactor.Grid
                         {
-                            new MauiReactor.Label("SPLIT PAYMENTS").FontSize(11).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextMuted).VCenter().GridColumn(0),
-                            PosUi.ChipButton(showNumpad ? "Hide Keypad" : "Show Keypad", showNumpad, onToggleNumpad).GridColumn(1)
-                        }.Rows("Auto").Columns("*,Auto"),
+                            new MauiReactor.Label("NET PAYABLE").FontSize(15).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary).VCenter().GridColumn(0),
+                            new MauiReactor.Label(PosFormat.Money(total, currency)).FontSize(20).FontAttributes(FontAttributes.Bold).TextColor(PosColors.Primary).VCenter().GridColumn(1)
+                        }.Rows("Auto").Columns("*,Auto")
+                    )
+                    .StrokeShape(new RoundRectangle().CornerRadius(12))
+                    .Stroke(cart.Count > 0 ? PosColors.PrimaryBorder : PosColors.Border)
+                    .StrokeThickness(1)
+                    .BackgroundColor(cart.Count > 0 ? PosColors.PrimarySoft : PosColors.SurfaceMuted)
+                    .Padding(12, 8)
+                }
+                .CornerRadius(12)
+                .BorderWidth(1.5)
+                .IsRunning(cart.Count > 0)
+                .RespectReducedMotion(true)
+            }.Spacing(3),
 
-                        payList,
-                        addMethodStrip,
-                        denomStrip,
-                        showNumpad ? RenderTouchNumpad(onNumpadKey) : (VisualNode)new MauiReactor.BoxView().HeightRequest(0),
+            new MauiReactor.Grid
+            {
+                new MauiReactor.Label("SPLIT PAYMENTS").FontSize(11).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextMuted).VCenter().GridColumn(0),
+                PosUi.ChipButton(showNumpad ? "Hide Keypad" : "Show Keypad", showNumpad, onToggleNumpad).GridColumn(1)
+            }.Rows("Auto").Columns("*,Auto"),
 
-                        new MauiReactor.Grid
-                        {
-                            new MauiReactor.Label(changeDue > 0 ? "Change Due" : "Balance Due")
-                                .FontSize(12).FontAttributes(FontAttributes.Bold)
-                                .TextColor(changeDue > 0 ? PosColors.SuccessText : (balanceDue > 0 ? PosColors.WarningText : PosColors.TextMuted))
-                                .GridColumn(0),
-                            new MauiReactor.Label(PosFormat.Money(changeDue > 0 ? changeDue : balanceDue, currency))
-                                .FontSize(14).FontAttributes(FontAttributes.Bold)
-                                .TextColor(changeDue > 0 ? PosColors.SuccessText : (balanceDue > 0 ? PosColors.WarningText : PosColors.SuccessText))
-                                .GridColumn(1)
-                        }.Rows("Auto").Columns("*,Auto"),
+            payList,
+            addMethodStrip,
+            denomStrip,
+            showNumpad ? RenderTouchNumpad(onNumpadKey) : (VisualNode)new MauiReactor.BoxView().HeightRequest(0),
 
-                        PosUi.InputField("Sale Notes (optional)", notes, onNotes, "Customer note / warranty ref"),
+            new MauiReactor.Grid
+            {
+                new MauiReactor.Label(changeDue > 0 ? "Change Due" : "Balance Due")
+                    .FontSize(12).FontAttributes(FontAttributes.Bold)
+                    .TextColor(changeDue > 0 ? PosColors.SuccessText : (balanceDue > 0 ? PosColors.WarningText : PosColors.TextMuted))
+                    .GridColumn(0),
+                new MauiReactor.Label(PosFormat.Money(changeDue > 0 ? changeDue : balanceDue, currency))
+                    .FontSize(14).FontAttributes(FontAttributes.Bold)
+                    .TextColor(changeDue > 0 ? PosColors.SuccessText : (balanceDue > 0 ? PosColors.WarningText : PosColors.SuccessText))
+                    .GridColumn(1)
+            }.Rows("Auto").Columns("*,Auto"),
 
-                        new MauiReactor.Grid
-                        {
-                            PosUi.SecondaryButton("Draft", onSaveDraft, cart.Count > 0 && !submitting).GridColumn(0),
-                            PosUi.SecondaryButton("Clear", onClearCart, cart.Count > 0 && !submitting).GridColumn(1).Margin(6, 0),
-                            PosUi.PrimaryButton(
-                                submitting ? "Processing…" : "Complete Sale",
-                                onCompleteSale,
-                                cart.Count > 0 && !submitting,
-                                PosColors.Success).GridColumn(2)
-                        }.Rows("Auto").Columns("Auto,Auto,*")
-                    }.Spacing(8)
-                ).GridRow(2).MaximumHeightRequest(isCompact ? 420 : 480)
+            PosUi.InputField("Sale Notes (optional)", notes, onNotes, "Customer note / warranty ref"),
+
+            new MauiReactor.Grid
+            {
+                PosUi.SecondaryButton("Draft", onSaveDraft, cart.Count > 0 && !submitting).GridColumn(0),
+                PosUi.SecondaryButton("Clear", onClearCart, cart.Count > 0 && !submitting).GridColumn(1).Margin(6, 0),
+                PosUi.PrimaryButton(
+                    submitting ? "Processing…" : "Complete Sale",
+                    onCompleteSale,
+                    cart.Count > 0 && !submitting,
+                    PosColors.Success).GridColumn(2)
+            }.Rows("Auto").Columns("Auto,Auto,*")
+        }.Spacing(8);
+
+        if (isCompact)
+        {
+            return PosUi.Card(
+                new MauiReactor.VStack
+                {
+                    headerBlock,
+                    tape,
+                    footerContent
+                }.Spacing(10),
+                padding: new Thickness(10)
+            );
+        }
+
+        return PosUi.Card(
+            new MauiReactor.Grid
+            {
+                headerBlock.GridRow(0).Margin(0, 0, 0, 8),
+                new MauiReactor.ScrollView(tape).GridRow(1),
+                new MauiReactor.ScrollView(footerContent).GridRow(2).MaximumHeightRequest(480)
             }
             .Rows("Auto,*,Auto")
             .Columns("*"),
@@ -1175,10 +1211,71 @@ public sealed partial class PosPage : HookComponent
         );
     }
 
-    private static MauiReactor.Border RenderCartLine(PosCartLine line, string currency, Action onEdit, Action<decimal> onAdjustQty, Action onRemove)
+    private static MauiReactor.Border RenderCartLine(PosCartLine line, string currency, bool isCompact, Action onEdit, Action<decimal> onAdjustQty, Action onRemove)
     {
-        var border = new MauiReactor.Border(
-            new MauiReactor.Grid
+        var minusBtn = PosUi.SecondaryButton("-", () => onAdjustQty(-1))
+            .MinimumHeightRequest(32)
+            .MinimumWidthRequest(32)
+            .Padding(10, 4);
+        var plusBtn = PosUi.SecondaryButton("+", () => onAdjustQty(1))
+            .MinimumHeightRequest(32)
+            .MinimumWidthRequest(32)
+            .Padding(10, 4);
+
+        VisualNode body = isCompact
+            ? new MauiReactor.VStack
+            {
+                new MauiReactor.Grid
+                {
+                    new MauiReactor.Label(line.Product.Name)
+                        .FontSize(13)
+                        .FontAttributes(FontAttributes.Bold)
+                        .TextColor(PosColors.TextPrimary)
+                        .LineBreakMode(LineBreakMode.TailTruncation)
+                        .VCenter()
+                        .OnClickableTap(onEdit)
+                        .GridColumn(0),
+                    new MauiReactor.Label(PosFormat.Money(line.LineTotal, currency))
+                        .FontSize(13)
+                        .FontAttributes(FontAttributes.Bold)
+                        .TextColor(PosColors.Primary)
+                        .VCenter()
+                        .Margin(8, 0, 4, 0)
+                        .GridColumn(1),
+                    new MauiReactor.Label("✕")
+                        .FontSize(13)
+                        .TextColor(PosColors.Danger)
+                        .Padding(6, 4)
+                        .VCenter()
+                        .OnClickableTap(onRemove)
+                        .GridColumn(2)
+                }.Rows("Auto").Columns("*,Auto,Auto"),
+
+                new MauiReactor.Grid
+                {
+                    new MauiReactor.Label($"{PosFormat.Money(line.UnitPrice, currency)} / {line.Product.Unit} · Tap to edit")
+                        .FontSize(11)
+                        .TextColor(line.UnitPrice < line.BasePrice ? PosColors.SuccessText : PosColors.TextMuted)
+                        .LineBreakMode(LineBreakMode.TailTruncation)
+                        .VCenter()
+                        .OnClickableTap(onEdit)
+                        .GridColumn(0),
+                    new MauiReactor.HStack
+                    {
+                        minusBtn,
+                        new MauiReactor.Label($"{line.Quantity:0.##}")
+                            .FontSize(13)
+                            .FontAttributes(FontAttributes.Bold)
+                            .TextColor(PosColors.TextPrimary)
+                            .VCenter()
+                            .MinimumWidthRequest(26)
+                            .HorizontalTextAlignment(TextAlignment.Center)
+                            .OnClickableTap(onEdit),
+                        plusBtn
+                    }.Spacing(6).VCenter().GridColumn(1)
+                }.Rows("Auto").Columns("*,Auto")
+            }.Spacing(6)
+            : new MauiReactor.Grid
             {
                 new MauiReactor.VStack
                 {
@@ -1198,7 +1295,7 @@ public sealed partial class PosPage : HookComponent
 
                 new MauiReactor.HStack
                 {
-                    PosUi.SecondaryButton("-", () => onAdjustQty(-1)),
+                    minusBtn,
                     new MauiReactor.Label($"{line.Quantity:0.##}")
                         .FontSize(13)
                         .FontAttributes(FontAttributes.Bold)
@@ -1207,7 +1304,7 @@ public sealed partial class PosPage : HookComponent
                         .MinimumWidthRequest(26)
                         .HorizontalTextAlignment(TextAlignment.Center)
                         .OnClickableTap(onEdit),
-                    PosUi.SecondaryButton("+", () => onAdjustQty(1)),
+                    plusBtn,
                     new MauiReactor.Label(PosFormat.Money(line.LineTotal, currency))
                         .FontSize(13)
                         .FontAttributes(FontAttributes.Bold)
@@ -1224,8 +1321,9 @@ public sealed partial class PosPage : HookComponent
                 .Spacing(4)
                 .VCenter()
                 .GridColumn(1)
-            }.Rows("Auto").Columns("*,Auto")
-        )
+            }.Rows("Auto").Columns("*,Auto");
+
+        var border = new MauiReactor.Border(body)
         .StrokeShape(new RoundRectangle().CornerRadius(10))
         .Stroke(PosColors.Border)
         .StrokeThickness(1)
@@ -1264,8 +1362,10 @@ public sealed partial class PosPage : HookComponent
         return rows;
     }
 
-    private static MauiReactor.Border RenderMobileCheckoutBar(IReadOnlyList<PosCartLine> cart, decimal total, string currency, bool submitting, Action onOpenCheckout) =>
-        PosUi.Card(
+    private static MauiReactor.Border RenderMobileCheckoutBar(IReadOnlyList<PosCartLine> cart, decimal total, string currency, bool submitting, Action onOpenCheckout)
+    {
+        var totalQty = cart.Sum(l => l.Quantity);
+        return PosUi.Card(
             new MauiReactor.Grid
             {
                 new MauiReactor.VStack
@@ -1275,11 +1375,21 @@ public sealed partial class PosPage : HookComponent
                     new MauiReactor.Label("Tap to adjust split payment & complete")
                         .FontSize(11).TextColor(PosColors.TextMuted)
                 }.VCenter().GridColumn(0),
-                PosUi.PrimaryButton("Checkout →", onOpenCheckout, !submitting, PosColors.Success).GridColumn(1)
+                new ShinyBadgeView
+                {
+                    PosUi.PrimaryButton("Checkout →", onOpenCheckout, !submitting, PosColors.Success)
+                }
+                .Text(totalQty > 0 ? $"{totalQty:0.##}" : "")
+                .BadgeColor(PosColors.Primary)
+                .BadgeTextColor(Colors.White)
+                .IsAnimated(true)
+                .IsPulsing(cart.Count > 0)
+                .GridColumn(1)
             }.Rows("Auto").Columns("*,Auto"),
             padding: new Thickness(10, 7),
             background: PosColors.SurfaceMuted
         );
+    }
 
     // ── Modals ────────────────────────────────────────────────────────────────
 
@@ -1293,7 +1403,8 @@ public sealed partial class PosPage : HookComponent
         Action<string> setPriceText,
         Action<string> setDiscText,
         Action onApply,
-        Action onCancel) =>
+        Action onCancel,
+        bool isCompact) =>
         PosUi.ModalOverlay(
             new MauiReactor.VStack
             {
@@ -1308,7 +1419,8 @@ public sealed partial class PosPage : HookComponent
                 }.Spacing(8)
             }.Spacing(12),
             onCancel,
-            "Edit Cart Line");
+            "Edit Cart Line",
+            isCompact);
 
     private static VisualNode RenderBillModal(
         SaleBill bill,
@@ -1320,7 +1432,8 @@ public sealed partial class PosPage : HookComponent
         Action onCopy,
         Action onShare,
         Action onExchange,
-        Action onClose)
+        Action onClose,
+        bool isCompact = false)
     {
         var linesStack = new MauiReactor.VStack().Spacing(4);
         foreach (var line in bill.Lines)
@@ -1353,13 +1466,13 @@ public sealed partial class PosPage : HookComponent
                 linesStack,
                 new MauiReactor.BoxView().HeightRequest(1).Color(PosColors.Border),
 
-                new MauiReactor.HStack
+                new MauiReactor.FlexLayout
                 {
-                    PosUi.ChipButton("80mm Thermal", widthMm == 80, () => setWidthMm(80)),
-                    PosUi.ChipButton("58mm Thermal", widthMm == 58, () => setWidthMm(58)),
-                    PosUi.SecondaryButton("Copy Receipt", onCopy, !string.IsNullOrWhiteSpace(thermalText)),
-                    PosUi.SecondaryButton("Print / Share", onShare, !string.IsNullOrWhiteSpace(thermalText))
-                }.Spacing(6),
+                    PosUi.ChipButton("80mm Thermal", widthMm == 80, () => setWidthMm(80)).Margin(0, 0, 6, 6),
+                    PosUi.ChipButton("58mm Thermal", widthMm == 58, () => setWidthMm(58)).Margin(0, 0, 6, 6),
+                    PosUi.SecondaryButton("Copy Receipt", onCopy, !string.IsNullOrWhiteSpace(thermalText)).Margin(0, 0, 6, 6),
+                    PosUi.SecondaryButton("Print / Share", onShare, !string.IsNullOrWhiteSpace(thermalText)).Margin(0, 0, 0, 6)
+                }.Wrap(FlexWrap.Wrap),
 
                 loadingThermal
                     ? PosUi.LoadingBox("Formatting thermal receipt…")
@@ -1382,7 +1495,8 @@ public sealed partial class PosPage : HookComponent
                 }.Spacing(8)
             }.Spacing(10),
             onClose,
-            $"Invoice {bill.Number}");
+            $"Invoice {bill.Number}",
+            isCompact);
     }
 
     private static VisualNode RenderReceiptLookupModal(string text, bool busy, Action<string> setText, Action onFind, Action onCancel, bool isCompact) =>
@@ -1899,6 +2013,9 @@ public sealed partial class PosPage : HookComponent
         bool submitting,
         int optionsTick,
         string currency,
+        IToaster toaster,
+        IConfettiService confetti,
+        IProgressLineService progress,
         Action<bool> setSubmitting,
         Action<string?> setError,
         Action<string?> setNotice,
@@ -1920,6 +2037,7 @@ public sealed partial class PosPage : HookComponent
         setSubmitting(true);
         setError(null);
         setNotice(null);
+        using var progressHandle = progress.Start();
         try
         {
             var hasExplicit = payments.Any(p => p.Amount > 0);
@@ -1954,17 +2072,25 @@ public sealed partial class PosPage : HookComponent
                 resetSale();
                 setOptionsTick(optionsTick + 1);
                 setCatalogTick(catalogTick + 1);
+                _ = toaster.SuccessAsync($"Sale #{result.Number} completed ({PosFormat.Money(result.Total, currency)})");
+                _ = confetti.FireAsync(ConfettiPreset.Burst);
                 if (bill is not null) setCompletedBill(bill);
                 else setNotice($"Sale #{result.Number} completed ({PosFormat.Money(result.Total, currency)}).");
             }
             else
             {
-                setNotice($"Server draft {result.Number} saved.");
+                var msg = $"Server draft {result.Number} saved.";
+                setNotice(msg);
+                _ = toaster.InfoAsync(msg);
                 resetSale();
                 setOptionsTick(optionsTick + 1);
             }
         }
-        catch (Exception ex) { setError(ex.Message); }
+        catch (Exception ex)
+        {
+            setError(ex.Message);
+            _ = toaster.DangerAsync(ex.Message);
+        }
         finally { setSubmitting(false); }
     }
 
@@ -2042,6 +2168,7 @@ public sealed partial class PosPage : HookComponent
 
     private static async Task CreateQuickCustomerAsync(
         PosApiClient api, int optionsTick, bool savingCustomer, string newCustomerName, string newCustomerPhone,
+        IToaster toaster,
         Action<bool> setSavingCustomer, Action<string?> setError, Action<bool> setShowCustomerModal,
         Action<string> setNewCustomerName, Action<string> setNewCustomerPhone,
         Action<int?> setCustomerId, Action<CustomerOption?> setCustomerSummary,
@@ -2062,8 +2189,13 @@ public sealed partial class PosPage : HookComponent
             setCustomerSummary(new CustomerOption(newId, cleanName, 0m) { Phone = cleanPhone });
             setOptionsTick(optionsTick + 1);
             setNotice($"Customer '{cleanName}' added and selected.");
+            _ = toaster.SuccessAsync($"Customer '{cleanName}' added.");
         }
-        catch (Exception ex) { setError(ex.Message); }
+        catch (Exception ex)
+        {
+            setError(ex.Message);
+            _ = toaster.DangerAsync(ex.Message);
+        }
         finally { setSavingCustomer(false); }
     }
 

@@ -5,6 +5,8 @@ namespace JASIntStoreManagement.Maui.Components;
 
 public sealed partial class SearchablePickerModal : HookComponent
 {
+    [Param] private readonly IParameter<PosAppSession> _session;
+
     [Prop] private string _title = "Select Option";
     [Prop] private IReadOnlyList<PickerOption> _staticItems = [];
     [Prop] private int? _selectedId;
@@ -17,9 +19,11 @@ public sealed partial class SearchablePickerModal : HookComponent
     [Prop] private string? _createButtonLabel;
     [Prop] private Action? _onCreateRequested;
     [Prop] private int _pageSize = 12;
+    [Prop] private bool _isCompact;
 
     public override VisualNode Render()
     {
+        var isCompact = _isCompact || _session.Value.IsCompact;
         var (search, setSearch) = UseState("");
         var (page, setPage) = UseState(1);
         var (loading, setLoading) = UseState(_loadPageAsync is not null);
@@ -81,11 +85,12 @@ public sealed partial class SearchablePickerModal : HookComponent
                           ).Spacing(8),
 
                 totalCount > _pageSize
-                    ? PosUi.PaginationBar(page, _pageSize, totalCount, setPage)
+                    ? PosUi.PaginationBar(page, _pageSize, totalCount, setPage, isCompact: isCompact)
                     : BoxView().HeightRequest(0)
             ).Spacing(10),
             () => _onClose?.Invoke(),
-            title: _title);
+            title: _title,
+            isCompact: isCompact);
     }
 
     private VisualNode RenderOptionRow(PickerOption opt, bool isSelected) =>

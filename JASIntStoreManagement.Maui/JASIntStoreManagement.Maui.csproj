@@ -24,6 +24,10 @@
 		<RuntimeIdentifier Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'macos' and '$(RuntimeIdentifier)' == '' and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">osx-arm64</RuntimeIdentifier>
 		<ValidateXcodeVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'macos' and '$(ValidateXcodeVersion)' == ''">false</ValidateXcodeVersion>
 
+		<!-- iOS (Metal) -->
+		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
+		<ValidateXcodeVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' and '$(ValidateXcodeVersion)' == ''">false</ValidateXcodeVersion>
+
 		<!-- Android (OpenGL ES) -->
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">26.0</SupportedOSPlatformVersion>
 		<AndroidManifest Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">Platforms\Android\AndroidManifest.xml</AndroidManifest>
@@ -43,9 +47,29 @@
 		<BundleResource Remove="Resources\Images\*" />
 	</ItemGroup>
 
+	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+		<Compile Include="Platforms\iOS\**\*.cs" />
+		<None Include="Platforms\iOS\Info.plist" Link="Info.plist" />
+		<BundleResource Remove="Resources\Images\*" />
+		<BundleResource Include="Resources\Images\*" Link="Resources\%(Filename)%(Extension)" />
+		<MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#F8FAFC" BaseSize="128,128" />
+		<SkiaPortablePackage Include="Reactor.Maui" />
+		<PackageReference Include="Platform.Maui.Skia.iOS" Version="0.3.13-beta" />
+	</ItemGroup>
+
 	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
 		<Compile Include="Platforms\Android\**\*.cs" />
 		<SkiaPortablePackage Include="Reactor.Maui" />
+		<TrimmerRootAssembly Include="JASIntStoreManagement.Maui" />
+		<TrimmerRootAssembly Include="JASIntStoreManagement.Shared" />
+		<TrimmerRootAssembly Include="MauiReactor" />
+		<TrimmerRootAssembly Include="Shiny.Maui.Controls" />
+		<TrimmerRootAssembly Include="Shiny.Maui.Controls.Drawn" />
+		<TrimmerRootAssembly Include="Shiny.Maui.Controls.Barcodes" />
+		<TrimmerRootAssembly Include="Shiny.Maui.Controls.Themes.Aurora" />
+		<SkiaReadyToRunAssembly Include="JASIntStoreManagement.Maui" />
+		<SkiaReadyToRunAssembly Include="MauiReactor" />
+		<SkiaReadyToRunAssembly Include="Shiny.Maui.Controls" />
 	</ItemGroup>
 
 	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
@@ -53,7 +77,7 @@
 	</ItemGroup>
 
 	<!-- Resources -->
-	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) != 'android'">
+	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'macos' or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
 		<MauiImage Include="Resources\Images\*" />
 	</ItemGroup>
 
@@ -79,6 +103,8 @@
 		<PackageReference Include="Platform.Maui.Drawn.Skia" Version="0.1.0-beta.2" />
 		<PackageReference Include="Platform.Maui.Themes.Skia" Version="0.1.2-beta" />
 		<PackageReference Include="Shiny.Maui.Controls" Version="3.1.1" />
+		<PackageReference Include="Shiny.Maui.Controls.Barcodes" Version="3.1.1" />
+		<PackageReference Include="Shiny.Maui.Controls.Themes.Aurora" Version="3.1.1" />
 		<PackageReference Include="Shiny.Maui.Controls.Drawn" Version="1.0.0-beta.1" />
 		<ProjectReference Include="..\JASIntStoreManagement.Shared\JASIntStoreManagement.Shared.csproj"
 						  GlobalPropertiesToRemove="TargetFrameworks;TargetFramework;RuntimeIdentifier;SelfContained;PublishTrimmed;PublishReadyToRun" />

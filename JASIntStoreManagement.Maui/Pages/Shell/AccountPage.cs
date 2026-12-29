@@ -2,6 +2,7 @@ using JASIntStoreManagement.Maui.Components;
 using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
+using Shiny.Maui.Controls.Toast;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
@@ -9,6 +10,7 @@ public sealed partial class AccountPage : HookComponent
 {
     [Inject] private readonly PosApiClient _api;
     [Inject] private readonly PosRealtimeClient _realtime;
+    [Inject] private readonly IToaster _toaster;
     [Param] private readonly IParameter<PosAppSession> _session;
 
     [Prop] private AuthUserResponse? _user;
@@ -27,7 +29,6 @@ public sealed partial class AccountPage : HookComponent
         var isCompact = _isCompact || _session.Value.IsCompact;
         var (serverUrl, setServerUrl) = UseState(_api.BaseUrl);
         var liveState = Hooks.UseLiveState(_realtime);
-        var (darkMode, setDarkMode) = UseState(PosColors.IsDark);
         var (currPass, setCurrPass) = UseState("");
         var (newPass, setNewPass) = UseState("");
         var (confirmPass, setConfirmPass) = UseState("");
@@ -52,7 +53,12 @@ public sealed partial class AccountPage : HookComponent
 
                 PosUi.Card(
                     VStack(
-                        Grid("Auto", "*,Auto",
+                        Grid("Auto", "Auto,*,Auto",
+                            PosShinyWidgets.UserAvatar(user.Username, liveState, 44)
+                                .VCenter()
+                                .Margin(0, 0, 12, 0)
+                                .GridColumn(0),
+
                             VStack(
                                 Label(user.Username)
                                     .FontSize(18)
@@ -61,13 +67,13 @@ public sealed partial class AccountPage : HookComponent
                                 Label($"{user.StoreName} · Currency: {user.CurrencyCode}")
                                     .FontSize(13)
                                     .TextColor(PosColors.TextSecondary)
-                            ).Spacing(3).GridColumn(0),
+                            ).Spacing(3).VCenter().GridColumn(1),
 
                             PosUi.Pill(
                                 string.Join(", ", user.Roles.Length > 0 ? user.Roles : ["Staff"]),
                                 PosColors.PrimarySoft,
                                 PosColors.Primary,
-                                PosColors.PrimaryBorder).GridColumn(1)
+                                PosColors.PrimaryBorder).VCenter().GridColumn(2)
                         ),
 
                         BoxView().HeightRequest(1).Color(PosColors.Border),
@@ -78,11 +84,8 @@ public sealed partial class AccountPage : HookComponent
                             .TextColor(PosColors.TextSecondary),
 
                         FlexLayout(
-                            PosUi.ChipButton(darkMode ? "Theme: Dark" : "Theme: Light", darkMode, () =>
-                            {
-                                PosColors.ToggleTheme();
-                                setDarkMode(PosColors.IsDark);
-                            }).Margin(0, 0, 8, 8),
+                            PosUi.ChipButton(PosColors.IsDark ? "Theme: Dark" : "Theme: Light", PosColors.IsDark, PosColors.ToggleTheme)
+                                .Margin(0, 0, 8, 8),
                             PosUi.Pill(
                                 liveState == RealtimeConnectionState.Connected && !string.IsNullOrWhiteSpace(_realtime.ActiveTransport)
                                     ? $"SignalR: Connected ({_realtime.ActiveTransport})"
@@ -133,13 +136,17 @@ public sealed partial class AccountPage : HookComponent
                             {
                                 setServerUrl(PosApiClient.LabProductionServerUrl);
                                 _api.SetBaseUrl(PosApiClient.LabProductionServerUrl);
-                                setNotice($"Server switched to {_api.BaseUrl}.");
+                                var msg = $"Server switched to {_api.BaseUrl}.";
+                                setNotice(msg);
+                                _ = _toaster.SuccessAsync(msg);
                             }).Margin(0, 0, 8, 8),
                             PosUi.SecondaryButton("Save Server URL", () =>
                             {
                                 _api.SetBaseUrl(serverUrl);
                                 _ = _realtime.ConnectAsync();
-                                setNotice($"Server URL updated to {_api.BaseUrl}.");
+                                var msg = $"Server URL updated to {_api.BaseUrl}.";
+                                setNotice(msg);
+                                _ = _toaster.SuccessAsync(msg);
                             }, !busy).Margin(0, 0, 8, 8),
                             PosUi.SecondaryButton(busy ? "Refreshing…" : "Refresh Permissions", () => _ = RefreshProfileAsync(setBusy, setError, setNotice), !busy).Margin(0, 0, 8, 8),
                             PosUi.PrimaryButton("Sign Out", () => _ = SignOutAsync(setBusy), !busy, PosColors.Danger).Margin(0, 0, 8, 8)
@@ -196,8 +203,13 @@ public sealed partial class AccountPage : HookComponent
             }
             NotifyUserRefreshed(fresh);
             setNotice("Permissions and store settings refreshed.");
+            _ = _toaster.SuccessAsync("Permissions refreshed.");
         }
-        catch (Exception ex) { setError(ex.Message); }
+        catch (Exception ex)
+        {
+            setError(ex.Message);
+            _ = _toaster.DangerAsync(ex.Message);
+        }
         finally { setBusy(false); }
     }
 
@@ -222,8 +234,13 @@ public sealed partial class AccountPage : HookComponent
             setNext("");
             setConfirm("");
             setNotice("Password updated successfully.");
+            _ = _toaster.SuccessAsync("Password updated.");
         }
-        catch (Exception ex) { setError(ex.Message); }
+        catch (Exception ex)
+        {
+            setError(ex.Message);
+            _ = _toaster.DangerAsync(ex.Message);
+        }
         finally { setBusy(false); }
     }
 

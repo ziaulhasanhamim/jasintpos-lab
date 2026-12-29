@@ -78,7 +78,12 @@ public sealed partial class MoreMenuPage : HookComponent
             VStack(
                 PosUi.Card(
                     VStack(
-                        Grid("Auto", "*,Auto",
+                        Grid("Auto", "Auto,*,Auto",
+                            PosShinyWidgets.UserAvatar(user.Username, liveState, 40)
+                                .VCenter()
+                                .Margin(0, 0, 10, 0)
+                                .GridColumn(0),
+
                             VStack(
                                 Label(string.IsNullOrWhiteSpace(user.StoreName) ? "JAS International POS" : user.StoreName)
                                     .FontSize(16)
@@ -87,7 +92,7 @@ public sealed partial class MoreMenuPage : HookComponent
                                 Label($"{user.Username} · {user.Roles.FirstOrDefault() ?? "Staff"} · {user.CurrencyCode}")
                                     .FontSize(12)
                                     .TextColor(PosColors.TextSecondary)
-                            ).Spacing(2).GridColumn(0),
+                            ).Spacing(2).VCenter().GridColumn(1),
 
                             PosUi.Pill(
                                 liveState == RealtimeConnectionState.Connected ? "● Live" : $"○ {liveState}",
@@ -95,7 +100,7 @@ public sealed partial class MoreMenuPage : HookComponent
                                 liveColor)
                                 .OnClickableTap(() => _ = _realtime.ConnectAsync())
                                 .VCenter()
-                                .GridColumn(1)
+                                .GridColumn(2)
                         ),
 
                         Grid("Auto", "*,*",

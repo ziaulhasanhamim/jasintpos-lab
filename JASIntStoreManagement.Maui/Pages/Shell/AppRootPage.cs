@@ -161,7 +161,7 @@ public sealed partial class AppRootPage : HookComponent
                 .FlyoutBackgroundColor(PosColors.DarkNav)
                 .FlyoutBehavior(flyoutBehavior)
                 .FlyoutWidth(sidebarCollapsed ? 78 : 242)
-                .FlyoutHeader(RenderFlyoutHeader(user, isCompact, sidebarCollapsed, () =>
+                .FlyoutHeader(RenderFlyoutHeader(user, _realtime.State, isCompact, sidebarCollapsed, () =>
                 {
                     var next = !sidebarCollapsed;
                     _session.Set(s => s.SidebarCollapsed = next);
@@ -265,10 +265,10 @@ public sealed partial class AppRootPage : HookComponent
         var tabs = new List<NavItem>();
 
         if (user.HasPolicy(PosPolicies.MakeSales))
-            tabs.Add(new("pos", "POS", "nav_pos.png", "Operations"));
+            tabs.Add(new("pos", "POS", "nav_pos.svg", "Operations"));
 
-        tabs.Add(new("overview", "Overview", "nav_overview.png", "Operations"));
-        tabs.Add(new("catalog", "Catalog", "nav_catalog.png", "Inventory"));
+        tabs.Add(new("overview", "Overview", "nav_overview.svg", "Operations"));
+        tabs.Add(new("catalog", "Catalog", "nav_catalog.svg", "Inventory"));
 
         if (tabs.Count < 4 &&
             (user.HasPolicy(PosPolicies.ManageDrawer) || user.HasPolicy(PosPolicies.ManageCashTransfers)
@@ -276,20 +276,26 @@ public sealed partial class AppRootPage : HookComponent
             || user.HasPolicy(PosPolicies.ManageDebtAndBanking) || user.HasPolicy(PosPolicies.ManagePayroll)
             || user.HasPolicy(PosPolicies.ManagePaymentClearing)))
         {
-            tabs.Add(new("finance", "Finance", "nav_finance.png", "Finance"));
+            tabs.Add(new("finance", "Finance", "nav_finance.svg", "Finance"));
         }
 
-        tabs.Add(new("more", "More", "nav_more.png", "Management"));
+        tabs.Add(new("more", "More", "nav_more.svg", "Management"));
         return tabs;
     }
 
     private static VisualNode RenderFlyoutHeader(
         AuthUserResponse user,
+        RealtimeConnectionState liveState,
         bool isCompact,
         bool collapsed,
         Action onToggleSidebar) =>
         Border(
-            Grid("Auto", "*,Auto",
+            Grid("Auto", "Auto,*,Auto",
+                PosShinyWidgets.UserAvatar(user.Username, liveState, collapsed ? 32 : 36)
+                    .VCenter()
+                    .Margin(0, 0, collapsed ? 0 : 10, 0)
+                    .GridColumn(0),
+
                 !collapsed
                     ? VStack(
                         Label(string.IsNullOrWhiteSpace(user.StoreName) ? "JAS POS" : user.StoreName)
@@ -300,13 +306,8 @@ public sealed partial class AppRootPage : HookComponent
                         Label($"{user.Username} · {user.Roles.FirstOrDefault() ?? "Staff"}")
                             .FontSize(11)
                             .TextColor(Color.FromArgb("#94A3B8"))
-                      ).Spacing(2).GridColumn(0)
-                    : (VisualNode)Label("JAS")
-                        .FontSize(14)
-                        .FontAttributes(FontAttributes.Bold)
-                        .TextColor(Colors.White)
-                        .VCenter()
-                        .GridColumn(0),
+                      ).Spacing(2).VCenter().GridColumn(1)
+                    : (VisualNode)BoxView().WidthRequest(0).GridColumn(1),
 
                 !isCompact
                     ? Border(
@@ -322,8 +323,8 @@ public sealed partial class AppRootPage : HookComponent
                       .HeightRequest(28)
                       .WidthRequest(28)
                       .OnClickableTap(onToggleSidebar)
-                      .GridColumn(1)
-                    : (VisualNode)BoxView().WidthRequest(0).GridColumn(1)
+                      .GridColumn(2)
+                    : (VisualNode)BoxView().WidthRequest(0).GridColumn(2)
             ).Padding(14, 18, 12, 12)
         ).BackgroundColor(PosColors.DarkNav);
 

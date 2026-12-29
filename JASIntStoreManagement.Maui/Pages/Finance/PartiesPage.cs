@@ -158,16 +158,17 @@ public sealed partial class PartiesPage : HookComponent
             var cap = c;
             stack.Add(PosUi.ClickableCard(new MauiReactor.Grid
             {
+                PosShinyWidgets.PartyAvatar(cap.Name, 36).VCenter().Margin(0, 0, 10, 0).GridColumn(0),
                 new MauiReactor.VStack
                 {
                     new MauiReactor.Label(cap.Name).FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
                     new MauiReactor.Label(cap.Phone ?? "No phone recorded").FontSize(11).TextColor(PosColors.TextMuted)
-                }.GridColumn(0),
+                }.VCenter().GridColumn(1),
                 PosUi.Pill(
                     cap.Balance == 0 ? "Settled" : (cap.Balance > 0 ? $"Due {PosFormat.Money(cap.Balance, currency)}" : $"Credit {PosFormat.Money(-cap.Balance, currency)}"),
                     cap.Balance > 0 ? PosColors.WarningSoft : PosColors.SuccessSoft,
-                    cap.Balance > 0 ? PosColors.WarningText : PosColors.SuccessText).GridColumn(1)
-            }.Rows("Auto").Columns("*,Auto"), () => onOpen(cap), padding: new Thickness(12))
+                    cap.Balance > 0 ? PosColors.WarningText : PosColors.SuccessText).VCenter().GridColumn(2)
+            }.Rows("Auto").Columns("Auto,*,Auto"), () => onOpen(cap), padding: new Thickness(12))
             .WithContextMenu(new PosContextAction($"Open {cap.Name} Ledger", () => onOpen(cap))));
         }
         return stack;
@@ -184,17 +185,18 @@ public sealed partial class PartiesPage : HookComponent
             var cap = s;
             stack.Add(PosUi.ClickableCard(new MauiReactor.Grid
             {
+                PosShinyWidgets.PartyAvatar(cap.Name, 36).VCenter().Margin(0, 0, 10, 0).GridColumn(0),
                 new MauiReactor.VStack
                 {
                     new MauiReactor.Label(cap.Name).FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.TextPrimary),
                     new MauiReactor.Label($"{cap.Phone ?? "No phone"} · Stock Value: {PosFormat.Money(cap.StockValue, currency)}")
                         .FontSize(11).TextColor(PosColors.TextMuted)
-                }.GridColumn(0),
+                }.VCenter().GridColumn(1),
                 PosUi.Pill(
                     cap.Balance == 0 ? "Settled" : $"Due {PosFormat.Money(cap.Balance, currency)}",
                     cap.Balance > 0 ? PosColors.WarningSoft : PosColors.SuccessSoft,
-                    cap.Balance > 0 ? PosColors.WarningText : PosColors.SuccessText).GridColumn(1)
-            }.Rows("Auto").Columns("*,Auto"), () => onOpen(cap), padding: new Thickness(12))
+                    cap.Balance > 0 ? PosColors.WarningText : PosColors.SuccessText).VCenter().GridColumn(2)
+            }.Rows("Auto").Columns("Auto,*,Auto"), () => onOpen(cap), padding: new Thickness(12))
             .WithContextMenu(new PosContextAction($"Open {cap.Name} Ledger", () => onOpen(cap))));
         }
         return stack;

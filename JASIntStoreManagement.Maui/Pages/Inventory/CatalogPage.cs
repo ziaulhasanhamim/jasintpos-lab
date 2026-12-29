@@ -3,6 +3,9 @@ using JASIntStoreManagement.Maui.Components;
 using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
+using Shiny.Maui.Controls;
+using Shiny.Maui.Controls.DataGrid;
+using Shiny.Maui.Controls.Toast;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
@@ -11,6 +14,8 @@ public sealed partial class CatalogPage : HookComponent
     [Inject] private readonly PosApiClient _api;
     [Inject] private readonly PosRealtimeClient _realtime;
     [Inject] private readonly ReceiptPrintService _printService;
+    [Inject] private readonly IToaster _toaster;
+    [Inject] private readonly IProgressLineService _progress;
     [Param] private readonly IParameter<PosAppSession> _session;
 
     [Prop] private AuthUserResponse? _user;
@@ -33,6 +38,7 @@ public sealed partial class CatalogPage : HookComponent
         var canAdjust = user.HasPolicy(PosPolicies.ManageStockAdjustment);
 
         var (catalogTab, setCatalogTab) = UseState("products");
+        var (viewMode, setViewMode) = UseState(isCompact ? "cards" : "grid");
         var (items, setItems) = UseState<IReadOnlyList<ItemRow>>([]);
         var (totalCount, setTotalCount) = UseState(0);
         var (locations, setLocations) = UseState<IReadOnlyList<Lookup>>([]);
@@ -385,7 +391,10 @@ public sealed partial class CatalogPage : HookComponent
                             {
                                 setSortBy(s.Item1);
                                 setPage(1);
-                            })).ToArray()
+                            }))
+                            .Prepend(PosUi.ChipButton(viewMode == "grid" ? "View: DataGrid" : "View: Cards", viewMode == "grid", () =>
+                                setViewMode(viewMode == "grid" ? "cards" : "grid"), PosColors.Info))
+                            .ToArray()
                         ).Spacing(6).Padding(0, 2)
                       ).Orientation(ScrollOrientation.Horizontal).GridRow(4).Margin(padH, 0, padH, 6)
                     : BoxView().HeightRequest(0).GridRow(4),
@@ -395,18 +404,54 @@ public sealed partial class CatalogPage : HookComponent
                         ? VStack(PosUi.LoadingBox("Loading catalog items…")).VCenter().Margin(padH, 0).GridRow(5)
                         : items.Count == 0
                             ? PosUi.EmptyCard("No matching items", "Try clearing filters or selecting All Locations.").VStart().Margin(padH, 0).GridRow(5)
-                            : CollectionView()
-                                .ItemSizingStrategy(ItemSizingStrategy.MeasureFirstItem)
-                                .ItemsSource(items, item => RenderItemRow(item, currency, isCompact, () =>
-                                    _ = OpenDetailAsync(
+                            : viewMode == "grid"
+                                ? PosShinyWidgets.DataGrid<ItemRow>(
+                                    items,
+                                    () =>
+                                    [
+                                        new DataGridColumn { Title = "Product", Width = new GridLength(2.0, GridUnitType.Star), Sortable = true, ValueGetter = o => ((ItemRow)o).Name },
+                                        new DataGridColumn { Title = "SKU / Barcode", Width = new GridLength(1.1, GridUnitType.Star), Sortable = true, ValueGetter = o => { var r = (ItemRow)o; return string.IsNullOrWhiteSpace(r.Barcode) ? $"#{r.Id}" : r.Barcode; } },
+                                        new DataGridColumn { Title = "Category", Width = new GridLength(1.0, GridUnitType.Star), Sortable = true, ValueGetter = o => ((ItemRow)o).Category ?? "—" },
+                                        new DataGridColumn { Title = "Price", Width = new GridLength(1.0, GridUnitType.Star), Sortable = true, Alignment = DataGridCellAlignment.End, ValueGetter = o => ((ItemRow)o).Price, TextFormatter = v => v is decimal d ? PosFormat.Money(d, currency) : "" },
+                                        new DataGridColumn
+                                        {
+                                            Title = "Stock",
+                                            Width = new GridLength(0.9, GridUnitType.Star),
+                                            Sortable = true,
+                                            Alignment = DataGridCellAlignment.End,
+                                            ValueGetter = o => { var r = (ItemRow)o; return r.IsNonStocked ? (object)"Service" : r.Stock; },
+                                            CellStyle = o =>
+                                            {
+                                                if (o is not ItemRow r || r.IsNonStocked) return new DataGridCellStyle { TextColor = PosColors.InfoText };
+                                                if (r.Stock <= 0) return new DataGridCellStyle { TextColor = PosColors.DangerText, FontAttributes = FontAttributes.Bold };
+                                                if (r.ReorderLevel > 0 && r.Stock <= r.ReorderLevel) return new DataGridCellStyle { TextColor = PosColors.WarningText, FontAttributes = FontAttributes.Bold };
+                                                return new DataGridCellStyle { TextColor = PosColors.SuccessText };
+                                            }
+                                        }
+                                    ],
+                                    onRowSelected: item => _ = OpenDetailAsync(
                                         api, item, selectedLocationId, locations, adjustLocationId,
                                         setDetailPreview, setDetail, setDetailMode, setDetailLoading, setDetailModalOpen,
                                         setEditName, setEditBarcode, setEditPrice, setEditCost, setEditReorder, setEditDescription,
                                         setEditCategoryId, setEditSupplierId, setEditSupplierLabel,
-                                        setAdjustLocationId, setAdjustQtyText, setAdjustNotes, setError)))
-                                .ItemsLayout(new MauiReactor.VerticalLinearItemsLayout().ItemSpacing(6))
-                                .Margin(padH, 0, padH, 4)
-                                .GridRow(5))
+                                        setAdjustLocationId, setAdjustQtyText, setAdjustNotes, setError),
+                                    isCompact: isCompact,
+                                    emptyText: "No matching items",
+                                    key: $"catalog-dg-{isCompact}")
+                                    .Margin(padH, 0, padH, 4)
+                                    .GridRow(5)
+                                : CollectionView()
+                                    .ItemSizingStrategy(ItemSizingStrategy.MeasureFirstItem)
+                                    .ItemsSource(items, item => RenderItemRow(item, currency, isCompact, () =>
+                                        _ = OpenDetailAsync(
+                                            api, item, selectedLocationId, locations, adjustLocationId,
+                                            setDetailPreview, setDetail, setDetailMode, setDetailLoading, setDetailModalOpen,
+                                            setEditName, setEditBarcode, setEditPrice, setEditCost, setEditReorder, setEditDescription,
+                                            setEditCategoryId, setEditSupplierId, setEditSupplierLabel,
+                                            setAdjustLocationId, setAdjustQtyText, setAdjustNotes, setError)))
+                                    .ItemsLayout(new MauiReactor.VerticalLinearItemsLayout().ItemSpacing(6))
+                                    .Margin(padH, 0, padH, 4)
+                                    .GridRow(5))
                     : ScrollView(
                         catalogTab switch
                         {
@@ -461,7 +506,7 @@ public sealed partial class CatalogPage : HookComponent
                         () => setPickerMode("edit-category"), () => setPickerMode("edit-supplier"),
                         savingEdit,
                         () => _ = SaveItemEditAsync(
-                            api, detail, selectedLocationId, reloadTick, savingEdit,
+                            api, _toaster, _progress, detail, selectedLocationId, reloadTick, savingEdit,
                             editName, editBarcode, editPrice, editCost, editReorder, editDescription,
                             editCategoryId, editSupplierId,
                             setSavingEdit, setError, setDetail, setDetailPreview, setDetailMode, setNotice, setReloadTick),
@@ -469,7 +514,7 @@ public sealed partial class CatalogPage : HookComponent
                         adjustQtyText, setAdjustQtyText, adjustReason, setAdjustReason,
                         adjustNotes, setAdjustNotes, savingAdjust,
                         () => _ = ApplyStockAdjustmentAsync(
-                            api, detail, selectedLocationId, reloadTick, savingAdjust,
+                            api, _toaster, _progress, detail, selectedLocationId, reloadTick, savingAdjust,
                             adjustLocationId, adjustQtyText, adjustReason, adjustNotes,
                             setSavingAdjust, setError, setDetail, setDetailPreview,
                             setAdjustQtyText, setAdjustNotes, setDetailMode, setNotice, setReloadTick),
@@ -489,7 +534,7 @@ public sealed partial class CatalogPage : HookComponent
                     () => setPickerMode("create-category"),
                     () => setPickerMode("create-supplier"),
                     () => _ = CreateProductAsync(
-                        api, reloadTick, saving, newName, newBarcode, newUnit,
+                        api, _toaster, _progress, reloadTick, saving, newName, newBarcode, newUnit,
                         newPrice, newCost, newReorder, newDescription, newAllowFraction, newIsNonStocked,
                         newCategoryId, newSupplierId,
                         setSaving, setError, setShowCreateModal, setNewName, setNewBarcode,
@@ -668,6 +713,8 @@ public sealed partial class CatalogPage : HookComponent
 
     private static async Task SaveItemEditAsync(
         PosApiClient api,
+        IToaster toaster,
+        IProgressLineService progress,
         ItemDetail? detail,
         int? selectedLocationId,
         int reloadTick,
@@ -725,12 +772,15 @@ public sealed partial class CatalogPage : HookComponent
             setDetail(refreshed ?? detail with { Item = updated });
             setDetailPreview(updated);
             setDetailMode("view");
-            setNotice($"Updated '{updated.Name}'.");
+            var msg = $"Updated '{updated.Name}'.";
+            setNotice(msg);
+            _ = toaster.SuccessAsync(msg);
             setReloadTick(reloadTick + 1);
         }
         catch (Exception ex)
         {
             setError(ex.Message);
+            _ = toaster.DangerAsync(ex.Message);
         }
         finally
         {
@@ -740,6 +790,8 @@ public sealed partial class CatalogPage : HookComponent
 
     private static async Task ApplyStockAdjustmentAsync(
         PosApiClient api,
+        IToaster toaster,
+        IProgressLineService progress,
         ItemDetail? detail,
         int? selectedLocationId,
         int reloadTick,
@@ -800,12 +852,15 @@ public sealed partial class CatalogPage : HookComponent
             setAdjustQtyText("");
             setAdjustNotes("");
             setDetailMode("view");
-            setNotice($"Adjusted stock for '{detail.Item.Name}' by {(qtyDelta > 0 ? "+" : "")}{qtyDelta:0.##}.");
+            var msg = $"Adjusted stock for '{detail.Item.Name}' by {(qtyDelta > 0 ? "+" : "")}{qtyDelta:0.##}.";
+            setNotice(msg);
+            _ = toaster.SuccessAsync(msg);
             setReloadTick(reloadTick + 1);
         }
         catch (Exception ex)
         {
             setError(ex.Message);
+            _ = toaster.DangerAsync(ex.Message);
         }
         finally
         {
@@ -815,6 +870,8 @@ public sealed partial class CatalogPage : HookComponent
 
     private static async Task CreateProductAsync(
         PosApiClient api,
+        IToaster toaster,
+        IProgressLineService progress,
         int reloadTick,
         bool saving,
         string newName,
@@ -877,12 +934,15 @@ public sealed partial class CatalogPage : HookComponent
             setNewPrice("");
             setNewCost("");
             setNewDescription("");
-            setNotice($"Added '{created.Name}' to catalog.");
+            var msg = $"Added '{created.Name}' to catalog.";
+            setNotice(msg);
+            _ = toaster.SuccessAsync(msg);
             setReloadTick(reloadTick + 1);
         }
         catch (Exception ex)
         {
             setError(ex.Message);
+            _ = toaster.DangerAsync(ex.Message);
         }
         finally
         {
@@ -1807,6 +1867,10 @@ public sealed partial class CatalogPage : HookComponent
                                   )
                                 : new MauiReactor.VStack
                                 {
+                                    !string.IsNullOrWhiteSpace(detail.Item.Barcode)
+                                        ? PosShinyWidgets.ProductBarcode(detail.Item.Barcode)
+                                        : new MauiReactor.BoxView().HeightRequest(0),
+
                                     !string.IsNullOrWhiteSpace(detail.Description)
                                         ? new MauiReactor.Label(detail.Description).FontSize(13).TextColor(PosColors.TextSecondary)
                                         : new MauiReactor.BoxView().HeightRequest(0),

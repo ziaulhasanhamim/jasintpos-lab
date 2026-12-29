@@ -24,104 +24,130 @@ public sealed partial class LoginPage : HookComponent
         var (busy, setBusy) = UseState(false);
         var (error, setError) = UseState<string?>(null);
 
+        var auroraColors = PosColors.IsDark
+            ? new[] { Color.FromArgb("#312E81"), Color.FromArgb("#4F46E5"), Color.FromArgb("#0F766E") }
+            : new[] { Color.FromArgb("#E0E7FF"), Color.FromArgb("#C7D2FE"), Color.FromArgb("#CCFBF1") };
+
         return ContentPage(
-            ScrollView(
-                VStack(
-                    Border(
-                        VStack(
-                            HStack(
-                                Border(
-                                    Image("jas_mark.svg")
-                                        .HeightRequest(32)
-                                        .WidthRequest(32)
-                                        .Aspect(Aspect.AspectFit)
-                                )
-                                .StrokeShape(new RoundRectangle().CornerRadius(12))
-                                .Stroke(PosColors.PrimaryBorder)
-                                .StrokeThickness(1)
-                                .BackgroundColor(PosColors.PrimarySoft)
-                                .Padding(10),
+            Grid("*", "*",
+                new ShinyAnimatedBackground()
+                    .Effect(new Shiny.Maui.Controls.AuroraEffect
+                    {
+                        Colors = auroraColors,
+                        Intensity = PosColors.IsDark ? 0.35 : 0.45
+                    })
+                    .IsRunning(true)
+                    .RespectReducedMotion(true)
+                    .InputTransparent(true),
+
+                ScrollView(
+                    VStack(
+                        new ShinyBorderBeam
+                        {
+                            Border(
                                 VStack(
-                                    Label("JAS International")
-                                        .FontSize(20)
-                                        .FontAttributes(FontAttributes.Bold)
-                                        .TextColor(PosColors.TextPrimary),
-                                    Label("Point of Sale & Store Terminal")
-                                        .FontSize(12)
-                                        .TextColor(PosColors.TextSecondary)
-                                )
-                                .Spacing(2)
-                                .VCenter()
-                            )
-                            .Spacing(14),
-
-                            BoxView().HeightRequest(1).Color(PosColors.Border),
-
-                            VStack(
-                                Label("Sign in to your counter")
-                                    .FontSize(17)
-                                    .FontAttributes(FontAttributes.Bold)
-                                    .TextColor(PosColors.TextPrimary),
-                                Label("Use your store staff account to access sales, stock, and cash drawer.")
-                                    .FontSize(13)
-                                    .TextColor(PosColors.TextSecondary)
-                            )
-                            .Spacing(4),
-
-                            error is not null
-                                ? PosUi.Banner(error, isError: true, () => setError(null))
-                                : BoxView().HeightRequest(0),
-
-                            PosUi.InputField("Username", username, setUsername, "e.g. admin or cashier"),
-                            PosUi.InputField("Password", password, setPassword, "Enter your password", isPassword: true, onCompleted: () => _=  signIn()),
-
-                            HStack(
-                                PosUi.ChipButton(rememberMe ? "✓ Keep me signed in" : "Keep me signed in", rememberMe, () => setRememberMe(!rememberMe))
-                            ),
-
-                            VStack(
-                                HStack(
-                                    Label($"Server: {serverUrl}")
-                                        .FontSize(12)
-                                        .TextColor(PosColors.TextMuted)
-                                        .VCenter(),
-                                    Label(showServer ? "Hide" : "Change")
-                                        .FontSize(12)
-                                        .FontAttributes(FontAttributes.Bold)
-                                        .TextColor(PosColors.Primary)
+                                    HStack(
+                                        Border(
+                                            Image("jas_mark.svg")
+                                                .HeightRequest(32)
+                                                .WidthRequest(32)
+                                                .Aspect(Aspect.AspectFit)
+                                        )
+                                        .StrokeShape(new RoundRectangle().CornerRadius(12))
+                                        .Stroke(PosColors.PrimaryBorder)
+                                        .StrokeThickness(1)
+                                        .BackgroundColor(PosColors.PrimarySoft)
+                                        .Padding(10),
+                                        VStack(
+                                            Label("JAS International")
+                                                .FontSize(20)
+                                                .FontAttributes(FontAttributes.Bold)
+                                                .TextColor(PosColors.TextPrimary),
+                                            Label("Point of Sale & Store Terminal")
+                                                .FontSize(12)
+                                                .TextColor(PosColors.TextSecondary)
+                                        )
+                                        .Spacing(2)
                                         .VCenter()
-                                        .OnClickableTap(() => setShowServer(!showServer))
+                                    )
+                                    .Spacing(14),
+
+                                    BoxView().HeightRequest(1).Color(PosColors.Border),
+
+                                    VStack(
+                                        Label("Sign in to your counter")
+                                            .FontSize(17)
+                                            .FontAttributes(FontAttributes.Bold)
+                                            .TextColor(PosColors.TextPrimary),
+                                        Label("Use your store staff account to access sales, stock, and cash drawer.")
+                                            .FontSize(13)
+                                            .TextColor(PosColors.TextSecondary)
+                                    )
+                                    .Spacing(4),
+
+                                    error is not null
+                                        ? PosUi.Banner(error, isError: true, () => setError(null))
+                                        : BoxView().HeightRequest(0),
+
+                                    PosUi.InputField("Username", username, setUsername, "e.g. admin or cashier"),
+                                    PosUi.InputField("Password", password, setPassword, "Enter your password", isPassword: true, onCompleted: () => _=  signIn()),
+
+                                    HStack(
+                                        PosUi.ChipButton(rememberMe ? "✓ Keep me signed in" : "Keep me signed in", rememberMe, () => setRememberMe(!rememberMe))
+                                    ),
+
+                                    VStack(
+                                        HStack(
+                                            Label($"Server: {serverUrl}")
+                                                .FontSize(12)
+                                                .TextColor(PosColors.TextMuted)
+                                                .VCenter(),
+                                            Label(showServer ? "Hide" : "Change")
+                                                .FontSize(12)
+                                                .FontAttributes(FontAttributes.Bold)
+                                                .TextColor(PosColors.Primary)
+                                                .VCenter()
+                                                .OnClickableTap(() => setShowServer(!showServer))
+                                        )
+                                        .Spacing(8),
+
+                                        showServer
+                                            ? PosUi.InputField("Store Server URL", serverUrl, setServerUrl, "http://localhost:5168", keyboard: Keyboard.Url)
+                                            : BoxView().HeightRequest(0)
+                                    )
+                                    .Spacing(8),
+
+                                    busy
+                                        ? HStack(
+                                            ActivityIndicator().IsRunning(true).HeightRequest(24).WidthRequest(24),
+                                            Label("Signing in…").FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.Primary).VCenter()
+                                          )
+                                          .Spacing(10)
+                                          .HCenter()
+                                          .Padding(0, 8)
+                                        : PosUi.PrimaryButton("Sign In", async ()=> await signIn())
                                 )
-                                .Spacing(8),
-
-                                showServer
-                                    ? PosUi.InputField("Store Server URL", serverUrl, setServerUrl, "http://localhost:5168", keyboard: Keyboard.Url)
-                                    : BoxView().HeightRequest(0)
+                                .Spacing(16)
                             )
-                            .Spacing(8),
-
-                            busy
-                                ? HStack(
-                                    ActivityIndicator().IsRunning(true).HeightRequest(24).WidthRequest(24),
-                                    Label("Signing in…").FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.Primary).VCenter()
-                                  )
-                                  .Spacing(10)
-                                  .HCenter()
-                                  .Padding(0, 8)
-                                : PosUi.PrimaryButton("Sign In", async ()=> await signIn())
-                        )
-                        .Spacing(16)
+                            .StrokeShape(new RoundRectangle().CornerRadius(25))
+                            .Stroke(PosColors.Border)
+                            .StrokeThickness(1)
+                            .BackgroundColor(PosColors.Surface)
+                            .Padding(28)
+                        }
+                        .CornerRadius(25)
+                        .BorderWidth(2)
+                        .ColorFrom(PosColors.Primary)
+                        .ColorTo(PosColors.Success)
+                        .Duration(TimeSpan.FromSeconds(5))
+                        .IsRunning(true)
+                        .RespectReducedMotion(true)
+                        .MaximumWidthRequest(440)
+                        .HCenter()
                     )
-                    .StrokeShape(new RoundRectangle().CornerRadius(25))
-                    .Stroke(PosColors.Border)
-                    .StrokeThickness(1)
-                    .BackgroundColor(PosColors.Surface)
-                    .Padding(28)
-                    .MaximumWidthRequest(440)
-                    .HCenter()
+                    .VCenter()
+                    .Padding(20, 32)
                 )
-                .VCenter()
-                .Padding(20, 32)
             )
         )
         .Title("Sign In")

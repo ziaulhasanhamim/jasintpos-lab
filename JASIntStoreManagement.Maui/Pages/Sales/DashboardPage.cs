@@ -159,19 +159,30 @@ public sealed partial class DashboardPage : HookComponent
         bool isCompact)
     {
         var gap = isCompact ? 4 : 6;
+        var stockHealthPct = d.Items > 0 ? Math.Clamp((double)(d.Items - d.OutOfStock) / d.Items * 100.0, 0.0, 100.0) : 100.0;
         return new MauiReactor.VStack
         {
             new MauiReactor.Grid
             {
-                PosUi.KpiCard(
-                    "TODAY'S SALES",
-                    PosFormat.Money(d.TodaySales, currency),
-                    $"{d.TodayOrdersCount} {(d.TodayOrdersCount == 1 ? "order" : "orders")}",
-                    d.TodayProfit is not null ? $"+{PosFormat.Money(d.TodayProfit.Value, currency)}" : null,
-                    PosColors.SuccessText,
-                    PosColors.SuccessSoft,
-                    () => onNavigate("reports", "sales"))
-                    .GridRow(0).GridColumn(0).Margin(0, 0, gap, gap),
+                new ShinyBorderBeam
+                {
+                    PosUi.KpiCard(
+                        "TODAY'S SALES",
+                        PosFormat.Money(d.TodaySales, currency),
+                        $"{d.TodayOrdersCount} {(d.TodayOrdersCount == 1 ? "order" : "orders")}",
+                        d.TodayProfit is not null ? $"+{PosFormat.Money(d.TodayProfit.Value, currency)}" : null,
+                        PosColors.SuccessText,
+                        PosColors.SuccessSoft,
+                        () => onNavigate("reports", "sales"))
+                }
+                .CornerRadius(14)
+                .BorderWidth(1.5)
+                .ColorFrom(PosColors.Primary)
+                .ColorTo(PosColors.Success)
+                .Duration(TimeSpan.FromSeconds(6))
+                .IsRunning(true)
+                .RespectReducedMotion(true)
+                .GridRow(0).GridColumn(0).Margin(0, 0, gap, gap),
 
                 PosUi.KpiCard(
                     "PRESENT FUNDS",
@@ -215,6 +226,32 @@ public sealed partial class DashboardPage : HookComponent
                         () => onNavigate("pos", null))
                         .GridRow(1).GridColumn(1).Margin(gap, gap, 0, 0)
             }.Rows("Auto,Auto").Columns("*,*"),
+
+            PosUi.Card(
+                new MauiReactor.Grid
+                {
+                    PosShinyWidgets.StockHealthGauge(stockHealthPct, "IN STOCK", isCompact ? 96 : 112)
+                        .VCenter()
+                        .Margin(0, 0, 14, 0)
+                        .GridColumn(0),
+                    new MauiReactor.VStack
+                    {
+                        new MauiReactor.Label("Stock Health")
+                            .FontSize(14)
+                            .FontAttributes(FontAttributes.Bold)
+                            .TextColor(PosColors.TextPrimary),
+                        new MauiReactor.Label($"{Math.Max(0, d.Items - d.OutOfStock)} of {d.Items} SKUs available · {d.OutOfStock} out of stock")
+                            .FontSize(12)
+                            .TextColor(PosColors.TextSecondary),
+                        new MauiReactor.HStack
+                        {
+                            PosUi.Pill($"{d.StockAlertsCount} Alerts", d.StockAlertsCount > 0 ? PosColors.WarningSoft : PosColors.SuccessSoft, d.StockAlertsCount > 0 ? PosColors.WarningText : PosColors.SuccessText),
+                            PosUi.SecondaryButton("Open Catalog", () => onNavigate("catalog", null))
+                        }.Spacing(8).Margin(0, 4, 0, 0)
+                    }.Spacing(4).VCenter().GridColumn(1)
+                }.Rows("Auto").Columns("Auto,*"),
+                padding: new Thickness(isCompact ? 12 : 16)
+            ),
 
             d.BusinessAlerts.Count > 0
                 ? PosUi.Card(
