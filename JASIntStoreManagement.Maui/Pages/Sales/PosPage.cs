@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using JASIntStoreManagement.Maui.Components;
 using JASIntStoreManagement.Maui.Helpers;
 using JASIntStoreManagement.Maui.Models;
@@ -36,7 +37,84 @@ public sealed record PosHeldTab(
     string TrackingNumber,
     int? OriginalSaleId);
 
-internal sealed record PosCatalogRow(SalesProduct Product, decimal InCartQty);
+internal sealed class PosCartBadgeTracker
+{
+    private sealed class BindingEntry(int productId, Action<decimal> apply)
+    {
+        public int ProductId { get; } = productId;
+        public Action<decimal> Apply { get; } = apply;
+    }
+
+    private Dictionary<int, decimal> _qty = [];
+    private readonly Dictionary<int, HashSet<Action<decimal>>> _listeners = [];
+    private readonly ConditionalWeakTable<MauiControls.Border, BindingEntry> _bound = new();
+
+    public decimal GetQty(int productId) => _qty.TryGetValue(productId, out var q) ? q : 0m;
+
+    public void Bind(MauiControls.Border border, int productId, Action<decimal> apply)
+    {
+        Unbind(border);
+        var entry = new BindingEntry(productId, apply);
+        _bound.Add(border, entry);
+        if (!_listeners.TryGetValue(productId, out var set))
+        {
+            set = [];
+            _listeners[productId] = set;
+        }
+        set.Add(apply);
+        apply(GetQty(productId));
+    }
+
+    public void Unbind(MauiControls.Border border)
+    {
+        if (!_bound.TryGetValue(border, out var existing)) return;
+        _bound.Remove(border);
+        if (_listeners.TryGetValue(existing.ProductId, out var set))
+        {
+            set.Remove(existing.Apply);
+            if (set.Count == 0) _listeners.Remove(existing.ProductId);
+        }
+    }
+
+    public void Sync(IReadOnlyList<PosCartLine> cart)
+    {
+        Dictionary<int, decimal> next = [];
+        for (var i = 0; i < cart.Count; i++)
+        {
+            var line = cart[i];
+            var id = line.Product.Id;
+            next[id] = next.TryGetValue(id, out var existing) ? existing + line.Quantity : line.Quantity;
+        }
+
+        var prev = _qty;
+        _qty = next;
+
+        foreach (var (id, qty) in next)
+        {
+            if (!prev.TryGetValue(id, out var oldQty) || oldQty != qty)
+            {
+                Notify(id, qty);
+            }
+        }
+
+        foreach (var (id, oldQty) in prev)
+        {
+            if (oldQty != 0m && !next.ContainsKey(id))
+            {
+                Notify(id, 0m);
+            }
+        }
+    }
+
+    private void Notify(int productId, decimal qty)
+    {
+        if (!_listeners.TryGetValue(productId, out var set) || set.Count == 0) return;
+        foreach (var callback in set.ToArray())
+        {
+            callback(qty);
+        }
+    }
+}
 
 public sealed partial class PosPage : HookComponent
 {
@@ -154,52 +232,61 @@ public sealed partial class PosPage : HookComponent
             };
         }, locationId, optionsTick, catalogTick);
 
+        var badgeTracker = UseRef(new PosCartBadgeTracker());
+        var shortcutHandlerRef = UseRef<Action<PosShortcutAction>?>(null);
+        shortcutHandlerRef.Current = action =>
+        {
+            switch (action)
+            {
+                case PosShortcutAction.CustomerPicker:
+                    setPickerMode("customer");
+                    break;
+                case PosShortcutAction.HoldBill:
+                    ParkCurrentBill(
+                        cart, heldTabs, tabCounter, requestId, customerId, customerSummary,
+                        discountText, discountPercent, payments, notes, requiresDelivery, deliveryChargeText,
+                        deliveryCourier, trackingNumber, originalSaleId,
+                        setHeldTabs, setTabCounter, () =>
+                        {
+                            updateCart(_ => []);
+                            setRequestId(Guid.NewGuid());
+                            setOriginalSaleId(null);
+                            setCustomerId(null);
+                            setCustomerSummary(null);
+                            setDiscountText("");
+                            setDiscountPercent(false);
+                            setPayments([new PosPaymentRow(PaymentMethod.Cash, "")]);
+                            setActivePayIdx(0);
+                            setNotes("");
+                            setRequiresDelivery(false);
+                            setDeliveryChargeText("");
+                            setDeliveryCourier("");
+                            setTrackingNumber("");
+                            setShowCheckoutSheet(false);
+                        }, setNotice, setError);
+                    break;
+                case PosShortcutAction.Escape:
+                    setEditingLine(null);
+                    setShowCustomerModal(false);
+                    setShowDraftsModal(false);
+                    setShowReceiptLookupModal(false);
+                    setShowCheckoutSheet(false);
+                    setPickerMode(null);
+                    break;
+            }
+        };
+
         UseEffect(() =>
         {
-            void OnShortcut(PosShortcutAction action)
-            {
-                switch (action)
-                {
-                    case PosShortcutAction.CustomerPicker:
-                        setPickerMode("customer");
-                        break;
-                    case PosShortcutAction.HoldBill:
-                        ParkCurrentBill(
-                            cart, heldTabs, tabCounter, requestId, customerId, customerSummary,
-                            discountText, discountPercent, payments, notes, requiresDelivery, deliveryChargeText,
-                            deliveryCourier, trackingNumber, originalSaleId,
-                            setHeldTabs, setTabCounter, () =>
-                            {
-                                updateCart(_ => []);
-                                setRequestId(Guid.NewGuid());
-                                setOriginalSaleId(null);
-                                setCustomerId(null);
-                                setCustomerSummary(null);
-                                setDiscountText("");
-                                setDiscountPercent(false);
-                                setPayments([new PosPaymentRow(PaymentMethod.Cash, "")]);
-                                setActivePayIdx(0);
-                                setNotes("");
-                                setRequiresDelivery(false);
-                                setDeliveryChargeText("");
-                                setDeliveryCourier("");
-                                setTrackingNumber("");
-                                setShowCheckoutSheet(false);
-                            }, setNotice, setError);
-                        break;
-                    case PosShortcutAction.Escape:
-                        setEditingLine(null);
-                        setShowCustomerModal(false);
-                        setShowDraftsModal(false);
-                        setShowReceiptLookupModal(false);
-                        setShowCheckoutSheet(false);
-                        setPickerMode(null);
-                        break;
-                }
-            }
+            void OnShortcut(PosShortcutAction action) => shortcutHandlerRef.Current?.Invoke(action);
             KeyboardShortcutHelper.ShortcutTriggered += OnShortcut;
             return () => KeyboardShortcutHelper.ShortcutTriggered -= OnShortcut;
-        }, cart.Count, heldTabs.Count, locationId);
+        }, []);
+
+        UseEffect(() =>
+        {
+            badgeTracker.Current.Sync(cart);
+        }, cart);
 
         UseEffect(() =>
         {
@@ -241,11 +328,7 @@ public sealed partial class PosPage : HookComponent
         var customerName = customerSummary?.Name ?? options?.Customers.FirstOrDefault(c => c.Id == customerId)?.Name ?? "Walk-in Customer";
         var customerBal = customerSummary?.Balance ?? options?.Customers.FirstOrDefault(c => c.Id == customerId)?.Balance ?? 0m;
         var categoryName = categoryId is null ? "All Categories" : categories.FirstOrDefault(c => c.Id == categoryId)?.Name ?? "Category";
-        var cartByProduct = cart.GroupBy(l => l.Product.Id).ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
-        var catalogRows = UseMemo(
-            () => products.Select(p => new PosCatalogRow(p, cartByProduct.GetValueOrDefault(p.Id))).ToArray(),
-            products,
-            cart);
+        Action clearError = () => { if (error is not null) setError(null); };
 
         Action resetSale = () =>
         {
@@ -294,9 +377,9 @@ public sealed partial class PosPage : HookComponent
 
         var catalogPanel = RenderCatalogPanel(
             search, setSearch,
-            () => _ = QuickBarcodeScanAsync(api, locationId, search, products, p => AddProductToCart(p, updateCart, setError), setSearch, setPage, setError),
+            () => _ = QuickBarcodeScanAsync(api, locationId, search, products, p => AddProductToCart(p, updateCart, clearError), setSearch, setPage, setError),
             categories, categoryId, categoryName, inStockOnly, sortBy, tableView,
-            catalogRows, currency, loading, searching, page, pageSize, totalCount, isCompact,
+            products, badgeTracker.Current, currency, loading, searching, page, pageSize, totalCount, isCompact,
             showMobileFilters, () => setShowMobileFilters(!showMobileFilters),
             catId => { setCategoryId(catId); setPage(1); },
             () => { setInStockOnly(!inStockOnly); setPage(1); },
@@ -304,7 +387,7 @@ public sealed partial class PosPage : HookComponent
             () => setTableView(!tableView),
             newPage => setPage(newPage),
             newSize => { setPageSize(newSize); setPage(1); },
-            p => AddProductToCart(p, updateCart, setError));
+            p => AddProductToCart(p, updateCart, clearError));
 
         void OpenBillPage(SaleBill? bill)
         {
@@ -338,7 +421,7 @@ public sealed partial class PosPage : HookComponent
             () => { setCustomerId(null); setCustomerSummary(null); },
             () => setShowCustomerModal(true),
             line => OpenLineEditor(line, setEditingLine, setEditQtyText, setEditPriceText, setEditLineDiscText),
-            (prodId, delta) => AdjustCartQty(prodId, delta, updateCart, setError),
+            (prodId, delta) => AdjustCartQty(prodId, delta, updateCart, clearError),
             prodId => updateCart(prev => prev.Where(l => l.Product.Id != prodId).ToList()),
             setDiscountText,
             () => setDiscountPercent(!discountPercent),
@@ -531,7 +614,8 @@ public sealed partial class PosPage : HookComponent
         bool inStockOnly,
         string sortBy,
         bool tableView,
-        IReadOnlyList<PosCatalogRow> catalogRows,
+        IReadOnlyList<SalesProduct> products,
+        PosCartBadgeTracker badgeTracker,
         string currency,
         bool loading,
         bool searching,
@@ -570,13 +654,13 @@ public sealed partial class PosPage : HookComponent
         ).Orientation(ScrollOrientation.Horizontal);
 
         VisualNode bodyNode;
-        if (loading && catalogRows.Count == 0)
+        if (loading && products.Count == 0)
         {
             bodyNode = new MauiReactor.VStack { PosUi.LoadingBox("Loading branch catalog…") }
                 .VCenter()
                 .GridRow(1);
         }
-        else if (catalogRows.Count == 0)
+        else if (products.Count == 0)
         {
             bodyNode = PosUi.EmptyCard("No matching products", "Scan a barcode or adjust search & category filters.")
                 .VStart()
@@ -584,12 +668,12 @@ public sealed partial class PosPage : HookComponent
         }
         else if (tableView && !isCompact)
         {
-            bodyNode = RenderDenseProductTable(catalogRows, currency, onAddProduct)
+            bodyNode = RenderDenseProductTable(products, badgeTracker, currency, onAddProduct)
                 .GridRow(1);
         }
         else
         {
-            bodyNode = RenderProductGrid(catalogRows, currency, isCompact, onAddProduct)
+            bodyNode = RenderProductGrid(products, badgeTracker, currency, isCompact, onAddProduct)
                 .GridRow(1);
         }
 
@@ -638,7 +722,8 @@ public sealed partial class PosPage : HookComponent
     }
 
     private static MauiReactor.CollectionView RenderProductGrid(
-        IReadOnlyList<PosCatalogRow> catalogRows,
+        IReadOnlyList<SalesProduct> products,
+        PosCartBadgeTracker badgeTracker,
         string currency,
         bool isCompact,
         Action<SalesProduct> onSelect)
@@ -646,17 +731,20 @@ public sealed partial class PosPage : HookComponent
         var cols = isCompact ? 2 : 3;
         return new MauiReactor.CollectionView()
             .ItemSizingStrategy(ItemSizingStrategy.MeasureFirstItem)
-            .ItemsSource(catalogRows, row => RenderProductCard(row.Product, row.InCartQty, currency, isCompact, onSelect))
+            .ItemsSource(products, item => RenderProductCard(item, badgeTracker, currency, isCompact, onSelect))
             .ItemsLayout(
                 new MauiReactor.VerticalGridItemsLayout(cols)
                     .HorizontalItemSpacing(8)
                     .VerticalItemSpacing(8));
     }
 
-    private static MauiReactor.Border RenderProductCard(SalesProduct item, decimal inCartQty, string currency, bool isCompact, Action<SalesProduct> onSelect)
+    private static MauiReactor.Border RenderProductCard(SalesProduct item, PosCartBadgeTracker badgeTracker, string currency, bool isCompact, Action<SalesProduct> onSelect)
     {
         var outOfStock = !item.IsNonStocked && item.Available <= 0;
         var stockText = item.IsNonStocked ? "Service" : $"{item.Available:0.##} {item.Unit}";
+        var inCartQty = badgeTracker.GetQty(item.Id);
+        var productId = item.Id;
+
         return PosUi.ClickableCard(
             new MauiReactor.Grid
             {
@@ -671,16 +759,15 @@ public sealed partial class PosPage : HookComponent
                         .HStart()
                         .VCenter()
                         .GridColumn(0),
-                    inCartQty > 0
-                        ? new MauiReactor.Label($"×{inCartQty:0.##}")
-                            .FontSize(10)
-                            .FontAttributes(FontAttributes.Bold)
-                            .TextColor(Colors.White)
-                            .BackgroundColor(PosColors.Primary)
-                            .Padding(6, 2)
-                            .VCenter()
-                            .GridColumn(1)
-                        : new MauiReactor.BoxView().WidthRequest(0).GridColumn(1)
+                    new MauiReactor.Label(inCartQty > 0 ? $"×{inCartQty:0.##}" : "")
+                        .FontSize(10)
+                        .FontAttributes(FontAttributes.Bold)
+                        .TextColor(Colors.White)
+                        .BackgroundColor(PosColors.Primary)
+                        .Padding(6, 2)
+                        .VCenter()
+                        .IsVisible(inCartQty > 0)
+                        .GridColumn(1)
                 }.Rows("Auto").Columns("*,Auto").GridRow(0),
 
                 new MauiReactor.Label(item.Name)
@@ -714,19 +801,51 @@ public sealed partial class PosPage : HookComponent
             background: inCartQty > 0 ? PosColors.PrimarySoft : PosColors.Surface,
             stroke: inCartQty > 0 ? PosColors.PrimaryBorder : PosColors.Border,
             cornerRadius: 12
-        ).HeightRequest(isCompact ? 98 : 108);
+        )
+        .HeightRequest(isCompact ? 98 : 108)
+        .OnLoaded((sender, _) =>
+        {
+            if (sender is MauiControls.Border border)
+            {
+                badgeTracker.Bind(border, productId, qty => ApplyGridCardBadge(border, qty));
+            }
+        })
+        .OnUnloaded((sender, _) =>
+        {
+            if (sender is MauiControls.Border border)
+            {
+                badgeTracker.Unbind(border);
+            }
+        });
+    }
+
+    private static void ApplyGridCardBadge(MauiControls.Border border, decimal qty)
+    {
+        var active = qty > 0m;
+        border.BackgroundColor = active ? PosColors.PrimarySoft : PosColors.Surface;
+        border.Stroke = active ? PosColors.PrimaryBorder : PosColors.Border;
+        if (border.Content is MauiControls.Grid root &&
+            root.Children.Count > 0 &&
+            root.Children[0] is MauiControls.Grid header &&
+            header.Children.Count > 1 &&
+            header.Children[1] is MauiControls.Label badge)
+        {
+            badge.IsVisible = active;
+            if (active) badge.Text = $"×{qty:0.##}";
+        }
     }
 
     private static MauiReactor.CollectionView RenderDenseProductTable(
-        IReadOnlyList<PosCatalogRow> catalogRows,
+        IReadOnlyList<SalesProduct> products,
+        PosCartBadgeTracker badgeTracker,
         string currency,
         Action<SalesProduct> onSelect) =>
         new MauiReactor.CollectionView()
             .ItemSizingStrategy(ItemSizingStrategy.MeasureFirstItem)
-            .ItemsSource(catalogRows, row =>
+            .ItemsSource(products, captured =>
             {
-                var captured = row.Product;
-                var inCart = row.InCartQty;
+                var inCart = badgeTracker.GetQty(captured.Id);
+                var productId = captured.Id;
                 return PosUi.ClickableCard(
                     new MauiReactor.Grid
                     {
@@ -744,15 +863,14 @@ public sealed partial class PosPage : HookComponent
                         }.VCenter().GridColumn(0),
                         new MauiReactor.HStack
                         {
-                            inCart > 0
-                                ? new MauiReactor.Label($"×{inCart:0.##}")
-                                    .FontSize(11)
-                                    .FontAttributes(FontAttributes.Bold)
-                                    .TextColor(Colors.White)
-                                    .BackgroundColor(PosColors.Primary)
-                                    .Padding(6, 2)
-                                    .VCenter()
-                                : new MauiReactor.BoxView().WidthRequest(0),
+                            new MauiReactor.Label(inCart > 0 ? $"×{inCart:0.##}" : "")
+                                .FontSize(11)
+                                .FontAttributes(FontAttributes.Bold)
+                                .TextColor(Colors.White)
+                                .BackgroundColor(PosColors.Primary)
+                                .Padding(6, 2)
+                                .VCenter()
+                                .IsVisible(inCart > 0),
                             new MauiReactor.Label(PosFormat.Money(captured.Price, currency))
                                 .FontSize(14).FontAttributes(FontAttributes.Bold).TextColor(PosColors.Primary).VCenter(),
                             new MauiReactor.Label("+ Add")
@@ -768,9 +886,39 @@ public sealed partial class PosPage : HookComponent
                     padding: new Thickness(10, 8),
                     background: inCart > 0 ? PosColors.PrimarySoft : PosColors.Surface,
                     cornerRadius: 10
-                ).HeightRequest(58);
+                )
+                .HeightRequest(58)
+                .OnLoaded((sender, _) =>
+                {
+                    if (sender is MauiControls.Border border)
+                    {
+                        badgeTracker.Bind(border, productId, qty => ApplyTableRowBadge(border, qty));
+                    }
+                })
+                .OnUnloaded((sender, _) =>
+                {
+                    if (sender is MauiControls.Border border)
+                    {
+                        badgeTracker.Unbind(border);
+                    }
+                });
             })
             .ItemsLayout(new MauiReactor.VerticalLinearItemsLayout().ItemSpacing(6));
+
+    private static void ApplyTableRowBadge(MauiControls.Border border, decimal qty)
+    {
+        var active = qty > 0m;
+        border.BackgroundColor = active ? PosColors.PrimarySoft : PosColors.Surface;
+        if (border.Content is MauiControls.Grid root &&
+            root.Children.Count > 1 &&
+            root.Children[1] is MauiControls.HorizontalStackLayout right &&
+            right.Children.Count > 0 &&
+            right.Children[0] is MauiControls.Label badge)
+        {
+            badge.IsVisible = active;
+            if (active) badge.Text = $"×{qty:0.##}";
+        }
+    }
 
     // ── Checkout Register ─────────────────────────────────────────────────────
 
@@ -1027,8 +1175,9 @@ public sealed partial class PosPage : HookComponent
         );
     }
 
-    private static MauiReactor.Border RenderCartLine(PosCartLine line, string currency, Action onEdit, Action<decimal> onAdjustQty, Action onRemove) =>
-        new MauiReactor.Border(
+    private static MauiReactor.Border RenderCartLine(PosCartLine line, string currency, Action onEdit, Action<decimal> onAdjustQty, Action onRemove)
+    {
+        var border = new MauiReactor.Border(
             new MauiReactor.Grid
             {
                 new MauiReactor.VStack
@@ -1088,6 +1237,9 @@ public sealed partial class PosPage : HookComponent
             new PosContextAction("Edit Price / Qty / Discount", onEdit),
             PosContextAction.Separator,
             new PosContextAction("Remove Line", onRemove));
+        border.Key = line.Product.Id;
+        return border;
+    }
 
     private static VisualNode RenderTouchNumpad(Action<string> onKey)
     {
@@ -1384,9 +1536,9 @@ public sealed partial class PosPage : HookComponent
         _ => "Name (A–Z)"
     };
 
-    private static void AddProductToCart(SalesProduct item, Action<Func<IReadOnlyList<PosCartLine>, IReadOnlyList<PosCartLine>>> updateCart, Action<string?> setError)
+    private static void AddProductToCart(SalesProduct item, Action<Func<IReadOnlyList<PosCartLine>, IReadOnlyList<PosCartLine>>> updateCart, Action clearError)
     {
-        setError(null);
+        clearError();
         updateCart(prev =>
         {
             var idx = -1;
@@ -1401,9 +1553,9 @@ public sealed partial class PosPage : HookComponent
         });
     }
 
-    private static void AdjustCartQty(int productId, decimal delta, Action<Func<IReadOnlyList<PosCartLine>, IReadOnlyList<PosCartLine>>> updateCart, Action<string?> setError)
+    private static void AdjustCartQty(int productId, decimal delta, Action<Func<IReadOnlyList<PosCartLine>, IReadOnlyList<PosCartLine>>> updateCart, Action clearError)
     {
-        setError(null);
+        clearError();
         updateCart(prev =>
         {
             var list = prev.ToList();

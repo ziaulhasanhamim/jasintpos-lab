@@ -4,6 +4,7 @@ using JASIntStoreManagement.Maui.Models;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using JASIntStoreManagement.Maui.Services;
 using MauiReactor.Shapes;
+using Microsoft.Maui.Layouts;
 
 namespace JASIntStoreManagement.Maui.Pages;
 
@@ -23,9 +24,6 @@ public sealed partial class LoginPage : HookComponent
         var (busy, setBusy) = UseState(false);
         var (error, setError) = UseState<string?>(null);
 
-        void TriggerSignIn() =>
-            _ = SignInAsync(_api, username, password, serverUrl, rememberMe, busy, setBusy, setError, setPassword);
-
         return ContentPage(
             ScrollView(
                 VStack(
@@ -43,7 +41,6 @@ public sealed partial class LoginPage : HookComponent
                                 .StrokeThickness(1)
                                 .BackgroundColor(PosColors.PrimarySoft)
                                 .Padding(10),
-
                                 VStack(
                                     Label("JAS International")
                                         .FontSize(20)
@@ -76,7 +73,7 @@ public sealed partial class LoginPage : HookComponent
                                 : BoxView().HeightRequest(0),
 
                             PosUi.InputField("Username", username, setUsername, "e.g. admin or cashier"),
-                            PosUi.InputField("Password", password, setPassword, "Enter your password", isPassword: true, onCompleted: TriggerSignIn),
+                            PosUi.InputField("Password", password, setPassword, "Enter your password", isPassword: true, onCompleted: () => _=  signIn()),
 
                             HStack(
                                 PosUi.ChipButton(rememberMe ? "✓ Keep me signed in" : "Keep me signed in", rememberMe, () => setRememberMe(!rememberMe))
@@ -111,11 +108,11 @@ public sealed partial class LoginPage : HookComponent
                                   .Spacing(10)
                                   .HCenter()
                                   .Padding(0, 8)
-                                : PosUi.PrimaryButton("Sign In", TriggerSignIn)
+                                : PosUi.PrimaryButton("Sign In", async ()=> await signIn())
                         )
                         .Spacing(16)
                     )
-                    .StrokeShape(new RoundRectangle().CornerRadius(18))
+                    .StrokeShape(new RoundRectangle().CornerRadius(25))
                     .Stroke(PosColors.Border)
                     .StrokeThickness(1)
                     .BackgroundColor(PosColors.Surface)
@@ -129,42 +126,34 @@ public sealed partial class LoginPage : HookComponent
         )
         .Title("Sign In")
         .BackgroundColor(PosColors.Background);
+
+        async Task signIn()
+        {
+            if (busy) return;
+            if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password))
+            {
+                setError("Enter both username and password.");
+                return;
+            }
+
+            setBusy(true);
+            setError(null);
+            try
+            {
+                _api.SetBaseUrl(serverUrl);
+                var user = await _api.LoginAsync(username.Trim(), password, rememberMe: rememberMe);
+                setPassword("");
+                _onSignedIn?.Invoke(user);
+            }
+            catch (Exception ex)
+            {
+                setError(ex.Message);
+            }
+            finally
+            {
+                setBusy(false);
+            }
+        }
     }
 
-    private async Task SignInAsync(
-        PosApiClient api,
-        string username,
-        string password,
-        string serverUrl,
-        bool rememberMe,
-        bool busy,
-        Action<bool> setBusy,
-        Action<string?> setError,
-        Action<string> setPassword)
-    {
-        if (busy) return;
-        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password))
-        {
-            setError("Enter both username and password.");
-            return;
-        }
-
-        setBusy(true);
-        setError(null);
-        try
-        {
-            api.SetBaseUrl(serverUrl);
-            var user = await api.LoginAsync(username.Trim(), password, rememberMe: rememberMe);
-            setPassword("");
-            _onSignedIn?.Invoke(user);
-        }
-        catch (Exception ex)
-        {
-            setError(ex.Message);
-        }
-        finally
-        {
-            setBusy(false);
-        }
-    }
 }

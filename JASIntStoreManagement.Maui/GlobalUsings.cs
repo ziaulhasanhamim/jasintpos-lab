@@ -1,6 +1,14 @@
+global using Microsoft.Extensions.DependencyInjection;
 global using Microsoft.Maui;
+global using Microsoft.Maui.ApplicationModel;
+global using Microsoft.Maui.ApplicationModel.DataTransfer;
+global using Microsoft.Maui.Controls;
+global using Microsoft.Maui.Devices;
+global using Microsoft.Maui.Dispatching;
 global using Microsoft.Maui.Graphics;
 global using Microsoft.Maui.Hosting;
+global using Microsoft.Maui.Layouts;
+global using Microsoft.Maui.Storage;
 global using MauiControls = Microsoft.Maui.Controls;
 global using MauiReactor;
 global using MauiReactor.Parameters;

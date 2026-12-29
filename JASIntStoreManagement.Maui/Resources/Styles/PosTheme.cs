@@ -1,4 +1,5 @@
-using Microsoft.Maui.Storage;
+using Microsoft.Maui.Platform.Skia;
+using SkiaSharp;
 
 namespace JASIntStoreManagement.Maui.Resources.Styles;
 
@@ -14,6 +15,10 @@ public static class PosColors
     {
         IsDark = !IsDark;
         Preferences.Default.Set(ThemePrefKey, IsDark);
+        if (MauiControls.Application.Current is { } app)
+        {
+            app.UserAppTheme = IsDark ? AppTheme.Dark : AppTheme.Light;
+        }
         ThemeChanged?.Invoke();
     }
 
@@ -22,6 +27,10 @@ public static class PosColors
         if (IsDark == dark) return;
         IsDark = dark;
         Preferences.Default.Set(ThemePrefKey, IsDark);
+        if (MauiControls.Application.Current is { } app)
+        {
+            app.UserAppTheme = IsDark ? AppTheme.Dark : AppTheme.Light;
+        }
         ThemeChanged?.Invoke();
     }
 
@@ -62,6 +71,46 @@ public static class PosColors
 
     public static Color DarkNav => Color.FromArgb("#090D16");
     public static Color DarkNavActive => Color.FromArgb("#1E293B");
+}
+
+public static class PosSkiaTheme
+{
+    public static void Apply()
+    {
+        var light = SkiaTheme.Light with
+        {
+            Background = SKColor.Parse("#F8FAFC"),
+            Surface = SKColor.Parse("#FFFFFF"),
+            SurfaceVariant = SKColor.Parse("#F1F5F9"),
+            OnSurface = SKColor.Parse("#0F172A"),
+            OnSurfaceMuted = SKColor.Parse("#64748B"),
+            Outline = SKColor.Parse("#E2E8F0"),
+            Primary = SKColor.Parse("#4F46E5"),
+            OnPrimary = SKColors.White,
+            PrimaryContainer = SKColor.Parse("#EEF2FF"),
+            Error = SKColor.Parse("#DC2626"),
+            Scrim = new SKColor(15, 23, 42, 130),
+            CornerRadius = 10f
+        };
+
+        var dark = SkiaTheme.Dark with
+        {
+            Background = SKColor.Parse("#0B1120"),
+            Surface = SKColor.Parse("#111827"),
+            SurfaceVariant = SKColor.Parse("#1E293B"),
+            OnSurface = SKColor.Parse("#F8FAFC"),
+            OnSurfaceMuted = SKColor.Parse("#94A3B8"),
+            Outline = SKColor.Parse("#1F2937"),
+            Primary = SKColor.Parse("#6366F1"),
+            OnPrimary = SKColors.White,
+            PrimaryContainer = SKColor.Parse("#1E1B4B"),
+            Error = SKColor.Parse("#DC2626"),
+            Scrim = new SKColor(2, 6, 23, 165),
+            CornerRadius = 10f
+        };
+
+        SkiaTheme.Use(light, dark);
+    }
 }
 
 public sealed class PosTheme : Theme

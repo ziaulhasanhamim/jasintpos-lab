@@ -68,7 +68,7 @@ public sealed partial class AppRootPage : HookComponent
                 setUser(null);
             };
 
-            _ = RestoreSessionAsync(_api, _realtime, _session, setUser, setCheckingSession, cts.Token);
+            _ = RestoreSessionAsync(setUser, setCheckingSession, cts.Token);
 
             return () =>
             {
@@ -437,22 +437,19 @@ public sealed partial class AppRootPage : HookComponent
         hostPage.MenuBarItems.Add(viewMenu);
     }
 
-    private static async Task RestoreSessionAsync(
-        PosApiClient api,
-        PosRealtimeClient realtime,
-        IParameter<PosAppSession> session,
+    private async Task RestoreSessionAsync(
         Action<AuthUserResponse?> setUser,
         Action<bool> setCheckingSession,
         CancellationToken ct)
     {
         try
         {
-            var current = await api.TryGetMeAsync(ct);
-            session.Set(s => s.User = current);
+            var current = await _api.TryGetMeAsync(ct);
+            _session.Set(s => s.User = current);
             setUser(current);
             if (current is not null)
             {
-                _ = realtime.ConnectAsync(ct);
+                _ = _realtime.ConnectAsync(ct);
             }
         }
         finally

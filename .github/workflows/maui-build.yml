@@ -1,4 +1,4 @@
-name: MAUI Native Builds
+name: Skia Native Builds
 
 on:
   workflow_dispatch:
@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'JASIntStoreManagement.Maui/**'
+      - 'JASIntStoreManagement.Shared/**'
       - '.github/workflows/maui-build.yml'
     tags:
       - 'v*.*.*'
@@ -16,7 +17,7 @@ permissions:
 
 jobs:
   build-android:
-    name: Android APK (Release)
+    name: Android APK (Skia Release)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -29,7 +30,7 @@ jobs:
           distribution: 'microsoft'
           java-version: '21'
       - name: Install Android workload
-        run: dotnet workload install maui-android
+        run: dotnet workload install android
       - name: Build Android APK
         run: |
           dotnet publish JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj \
@@ -45,7 +46,7 @@ jobs:
           path: artifacts/android/*-Signed.apk
 
   build-windows:
-    name: Windows x64
+    name: Windows x64 (Skia Win32)
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -53,17 +54,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - name: Install Windows MAUI workload
-        run: dotnet workload install maui-windows
       - name: Build Windows App (Self-Contained)
         run: |
           dotnet publish JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj `
-            -f net11.0-windows10.0.19041.0 -c Release `
-            -p:MauiTargetFrameworks=net11.0-windows10.0.19041.0 `
-            -p:RuntimeIdentifier=win-x64 `
-            -p:SelfContained=true `
-            -p:WindowsPackageType=None `
-            -p:WindowsAppSDKSelfContained=true `
+            -f net11.0-windows -c Release `
+            -p:MauiTargetFrameworks=net11.0-windows `
+            -r win-x64 `
+            --self-contained true `
             -p:PublishReadyToRun=true `
             -p:PosServerUrl="https://jasintpos-lab.onrender.com" `
             -o artifacts/windows-app
@@ -111,8 +108,8 @@ jobs:
           name: jaspos-windows-x64
           path: artifacts/windows/*
 
-  build-apple:
-    name: macOS Catalyst & iOS
+  build-macos:
+    name: macOS arm64 (Skia Metal)
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -120,50 +117,28 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - name: Install Apple MAUI workloads
-        run: dotnet workload install maui-maccatalyst maui-ios
-      - name: Select latest Xcode on runner
-        run: |
-          LATEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)
-          if [ -n "$LATEST_XCODE" ]; then
-            echo "Selecting Xcode: $LATEST_XCODE"
-            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
-          fi
-          xcodebuild -version
-      - name: Build MacCatalyst
+      - name: Install macOS workload
+        run: dotnet workload install macos
+      - name: Build macOS (Skia Metal)
         run: |
           dotnet build JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj \
-            -f net11.0-maccatalyst -c Release \
-            -p:MauiTargetFrameworks=net11.0-maccatalyst \
-            -p:RuntimeIdentifier=maccatalyst-arm64 \
+            -f net11.0-macos -c Release \
+            -p:MauiTargetFrameworks=net11.0-macos \
+            -p:RuntimeIdentifier=osx-arm64 \
             -p:ValidateXcodeVersion=false \
-            -p:Registrar=dynamic \
             -p:PosServerUrl="https://jasintpos-lab.onrender.com"
-      - name: Build iOS (unsigned archive verification)
+      - name: Package macOS app archive
         run: |
-          dotnet build JASIntStoreManagement.Maui/JASIntStoreManagement.Maui.csproj \
-            -f net11.0-ios -c Release \
-            -p:MauiTargetFrameworks=net11.0-ios \
-            -p:BuildIpa=false \
-            -p:CodesignKey="" \
-            -p:ValidateXcodeVersion=false \
-            -p:MtouchLink=SdkOnly \
-            -p:Registrar=dynamic \
-            -p:PosServerUrl="https://jasintpos-lab.onrender.com"
-      - name: Package Apple app archives
-        run: |
-          mkdir -p artifacts/apple
-          MACCAT_APP=$(find JASIntStoreManagement.Maui/bin/Release/net11.0-maccatalyst/maccatalyst-arm64 -maxdepth 3 -name "*.app" | head -n 1)
-          IOS_APP=$(find JASIntStoreManagement.Maui/bin/Release/net11.0-ios -maxdepth 4 -name "*.app" | head -n 1)
-          if [ -z "$MACCAT_APP" ] || [ -z "$IOS_APP" ]; then
-            echo "Missing expected .app bundle (MACCAT_APP='$MACCAT_APP', IOS_APP='$IOS_APP')"
+          mkdir -p artifacts/macos
+          MAC_APP=$(find JASIntStoreManagement.Maui/bin/Release/net11.0-macos/osx-arm64 -maxdepth 3 -name "*.app" | head -n 1)
+          if [ -z "$MAC_APP" ]; then
+            echo "Missing expected .app bundle"
             exit 1
           fi
-          find "$MACCAT_APP/Contents" -type f \( -name "*.dylib" -o -name "*.so" \) -exec codesign --force --sign - {} +
-          codesign --force --deep --sign - "$MACCAT_APP"
-          ditto -c -k --sequesterRsrc --keepParent "$MACCAT_APP" artifacts/apple/jaspos-maccatalyst.app.zip
-          ditto -c -k --sequesterRsrc --keepParent "$IOS_APP" artifacts/apple/jaspos-ios-simulator-unsigned.app.zip
+          find "$MAC_APP/Contents" -type f \( -name "*.dylib" -o -name "*.so" \) -exec codesign --force --sign - {} +
+          codesign --force --deep --sign - "$MAC_APP"
+          ditto -c -k --sequesterRsrc --keepParent "$MAC_APP" artifacts/macos/jaspos-macos-arm64.app.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: jaspos-apple-builds
-          path: artifacts/apple/*.zip
+          name: jaspos-macos-arm64
+          path: artifacts/macos/*.zip

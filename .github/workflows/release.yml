@@ -105,8 +105,10 @@ jobs:
             (cd release-downloads/jaspos-windows-x64 && zip -rq "../../release-assets/jaspos-${TAG}-windows-x64.zip" .)
           fi
 
-          cp release-downloads/jaspos-apple-builds/jaspos-maccatalyst.app.zip "release-assets/jaspos-${TAG}-maccatalyst.app.zip"
-          cp release-downloads/jaspos-apple-builds/jaspos-ios-simulator-unsigned.app.zip "release-assets/jaspos-${TAG}-ios-simulator-unsigned.app.zip"
+          MAC_ZIP=$(find release-downloads/jaspos-macos-arm64 -name "*.zip" | head -n 1)
+          if [ -n "$MAC_ZIP" ]; then
+            cp "$MAC_ZIP" "release-assets/jaspos-${TAG}-macos-arm64.app.zip"
+          fi
 
           ls -lh release-assets/
 

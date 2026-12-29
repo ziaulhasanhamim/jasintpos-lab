@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using JASIntStoreManagement.Maui.Helpers;
 using JASIntStoreManagement.Maui.Resources.Styles;
 using MauiReactor.Shapes;
+using MauiReactor;
 
 namespace JASIntStoreManagement.Maui.Components;
 
@@ -48,7 +49,6 @@ public static class PosUi
 
     public static T WithContextMenu<T>(this T node, params PosContextAction[] actions) where T : MauiReactor.IVisualElement
     {
-#if MACCATALYST || WINDOWS
         if (actions.Length == 0) return node;
         var sig = string.Join("|", actions.Select(a => $"{a.Label}:{a.Enabled}:{a.IsSeparator}"));
         return (T)node.OnLoaded((sender, _) =>
@@ -78,9 +78,6 @@ public static class PosUi
             }
             MauiControls.FlyoutBase.SetContextFlyout(ve, flyout);
         });
-#else
-        return node;
-#endif
     }
 
     public static MauiReactor.Border ClickableCard(
@@ -397,26 +394,43 @@ public static class PosUi
             .MinimumHeightRequest(40);
 
     public static VisualNode LoadingBox(string message = "Loading…") =>
-        new MauiReactor.HStack
+        new MauiReactor.VStack
         {
-            new MauiReactor.ActivityIndicator()
-                .IsRunning(true)
-                .HeightRequest(24)
-                .WidthRequest(24),
-            new MauiReactor.Label(message)
-                .FontSize(13)
-                .TextColor(PosColors.TextSecondary)
-                .VCenter()
+            new ShinySkeletonView()
+                .IsBusy(true)
+                .ItemCount(3)
+                .ItemHeight(18)
+                .ItemSpacing(10)
+                .CornerRadius(8)
+                .BaseColor(PosColors.SurfaceMuted)
+                .ShimmerColor(PosColors.SurfaceHover)
+                .ShimmerEnabled(true)
+                .HeightRequest(82),
+
+            new MauiReactor.HStack
+            {
+                new MauiReactor.ActivityIndicator()
+                    .IsRunning(true)
+                    .HeightRequest(16)
+                    .WidthRequest(16),
+                new MauiReactor.Label(message)
+                    .FontSize(12)
+                    .TextColor(PosColors.TextSecondary)
+                    .VCenter()
+            }
+            .Spacing(8)
+            .HCenter()
         }
         .Spacing(10)
-        .HCenter()
-        .Padding(0, 24);
+        .Padding(4, 12);
 
     public static VisualNode ModalOverlay(VisualNode dialog, Action onBackdropTap, string? title = null, bool isCompact = false, double maxWidth = 580) =>
         new MauiReactor.Grid
         {
-            new MauiReactor.BoxView()
-                .Color(Color.FromRgba(15, 23, 42, 130))
+            new ShinyFrostedGlassView()
+                .BlurRadius(10)
+                .TintColor(Color.FromRgb(15, 23, 42))
+                .TintOpacity(0.45)
                 .OnTapped(onBackdropTap),
 
             new MauiReactor.Border(
